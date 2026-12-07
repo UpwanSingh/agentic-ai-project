@@ -1,0 +1,143 @@
+const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
+
+export type RunStatus = "running" | "awaiting_review" | "completed" | "approved" | "rejected" | "failed";
+export type Timeframe = "1 month" | "3 months" | "6 months" | "1 year";
+export type AgentName = "orchestrator" | "financial" | "news" | "risk" | "human" | "thesis";
+
+export interface RunRow {
+  id: string;
+  ticker: string;
+  company: string | null;
+  objective: string;
+  timeframe: Timeframe;
+  status: RunStatus;
+  llm_mode: string;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivityEvent {
+  seq: number;
+  at: string;
+  agent: AgentName;
+  kind: "started" | "done" | "alert" | "review" | "decision" | "error";
+  message: string;
+}
+
+export interface Fact {
+  id: string;
+  key: string;
+  label: string;
+  value: number;
+  unit: "currency" | "pct" | "x" | "price" | "number";
+  period: string | null;
+  basis: "reported" | "computed";
+  formula: string | null;
+  source: string;
+  url: string;
+  retrieved_at: string;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  publisher: string;
+  published: string | null;
+  via: string;
+  sentiment: "positive" | "negative" | "neutral";
+  scored_by: "model" | "lexicon";
+}
+
+export interface RiskItem {
+  id: string;
+  category: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  detail: string;
+  evidence: string[];
+}
+
+export interface Signal {
+  stance: "bull" | "bear" | "neutral";
+  agent: AgentName;
+  text: string;
+  evidence: string[];
+}
+
+export interface Conflict {
+  title: string;
+  a: { agent: AgentName; claim: string; evidence: string[] };
+  b: { agent: AgentName; claim: string; evidence: string[] };
+}
+
+export interface Review {
+  decision: "approve" | "rerun" | "reject";
+  note: string;
+  agents: string[];
+  at: string;
+}
+
+export interface RunDetail {
+  run: RunRow;
+  events: ActivityEvent[];
+  company: { ticker: string; name: string; sector: string | null; industry: string | null; exchange: string | null } | null;
+  plan: { agent: string; task: string; after: string[] }[];
+  financial: {
+    facts: Fact[];
+    summary: string;
+    currency: string | null;
+    series: { date: string; close: number }[];
+    years: { label: string; revenue: number | null; net_income: number | null; operating_margin: number | null }[];
+  } | null;
+  news: {
+    items: NewsItem[];
+    tone: { positive: number; negative: number; neutral: number; total: number; net: number };
+    summary: string;
+    themes: string[];
+    query: string;
+    days: number;
+  } | null;
+  risk: { items: RiskItem[]; summary: string; challenges: { text: string; evidence: string[] }[] } | null;
+  thesis: {
+    signals: Signal[];
+    conflicts: Conflict[];
+    balance: { bull: number; bear: number; neutral: number };
+    summary: string;
+    questions: string[];
+  } | null;
+  reviews: Review[];
+  report_ready: boolean;
+  report_generated_at: string | null;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) {
+    let message = `Request failed with status ${res.status}.`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") message = body.detail;
+      else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join(" ");
+    } catch {}
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+export const api = {
+  health: () => request<{ ok: boolean; llm: string }>("/api/health"),
+  listRuns: () => request<RunRow[]>("/api/runs"),
+  getRun: (id: string) => request<RunDetail>(`/api/runs/${id}`),
+  createRun: (body: { ticker: string; objective: string; timeframe: Timeframe }) =>
+    request<{ id: string }>("/api/runs", { method: "POST", body: JSON.stringify(body) }),
+  review: (id: string, body: { decision: Review["decision"]; note: string; agents?: string[]; news_query?: string }) =>
+    request<{ ok: boolean }>(`/api/runs/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
+  approve: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/approve`, { method: "POST" }),
+  reportUrl: (id: string) => `${BASE}/api/runs/${id}/report.md`,
+};

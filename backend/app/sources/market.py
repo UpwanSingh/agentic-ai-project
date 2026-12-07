@@ -1,0 +1,168 @@
+"""Company statements and prices from Yahoo Finance (via yfinance).
+
+This module only fetches and normalises data. It does no analysis.
+"""
+
+import logging
+import math
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import yfinance as yf
+
+from app.config import DATA_CACHE_SECONDS
+
+log = logging.getLogger(__name__)
+
+_cache: dict[tuple[str, str], tuple[float, Any]] = {}
+_cache_lock = threading.Lock()
+
+
+def _cached(kind: str, ticker: str, loader):
+    key = (kind, ticker)
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < DATA_CACHE_SECONDS:
+            return hit[1]
+    value = loader()
+    with _cache_lock:
+        _cache[key] = (time.time(), value)
+    return value
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def quote_url(ticker: str, page: str = "") -> str:
+    suffix = f"/{page}" if page else ""
+    return f"https://finance.yahoo.com/quote/{ticker}{suffix}"
+
+
+def _clean(value) -> float | None:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(f) or math.isinf(f) else f
+
+
+def normalise_ticker(raw: str) -> str:
+    """Accept 'reliance', 'RELIANCE', 'RELIANCE.NS'. Bare symbols default to NSE."""
+    t = raw.strip().upper().replace(" ", "")
+    if not t:
+        raise ValueError("Enter a ticker symbol, for example RELIANCE or TCS.")
+    if "." not in t and "^" not in t:
+        t = f"{t}.NS"
+    return t
+
+
+def lookup_company(ticker: str) -> dict:
+    def load():
+        profile = {
+            "ticker": ticker,
+            "name": ticker,
+            "sector": None,
+            "industry": None,
+            "exchange": None,
+        }
+        try:
+            quotes = yf.Search(ticker, max_results=5).quotes
+        except Exception as exc:  # network or parsing failure
+            log.warning("search failed for %s: %s", ticker, exc)
+            quotes = []
+        match = next((q for q in quotes if q.get("symbol", "").upper() == ticker), None)
+        if match:
+            profile.update(
+                name=match.get("longname") or match.get("shortname") or ticker,
+                sector=match.get("sector"),
+                industry=match.get("industry"),
+                exchange=match.get("exchDisp") or match.get("exchange"),
+            )
+        return profile
+
+    return _cached("profile", ticker, load)
+
+
+def _statement(frame) -> dict[str, dict[str, float | None]]:
+    """DataFrame (rows=line items, cols=period ends) -> {period: {item: value}}, newest first."""
+    out: dict[str, dict[str, float | None]] = {}
+    if frame is None or getattr(frame, "empty", True):
+        return out
+    for col in frame.columns:
+        period = col.strftime("%Y-%m-%d") if hasattr(col, "strftime") else str(col)
+        out[period] = {str(idx): _clean(frame.at[idx, col]) for idx in frame.index}
+    return dict(sorted(out.items(), reverse=True))
+
+
+def fetch_financials(ticker: str) -> dict:
+    def load():
+        t = yf.Ticker(ticker)
+        data = {
+            "income": _statement(t.income_stmt),
+            "balance": _statement(t.balance_sheet),
+            "cashflow": _statement(t.cashflow),
+            "retrieved_at": now_iso(),
+        }
+        return data
+
+    return _cached("financials", ticker, load)
+
+
+def fetch_prices(ticker: str) -> dict:
+    def load():
+        t = yf.Ticker(ticker)
+        hist = t.history(period="1y", auto_adjust=True)
+        closes = [
+            {"date": idx.strftime("%Y-%m-%d"), "close": round(float(v), 2)}
+            for idx, v in hist["Close"].items()
+            if _clean(v) is not None
+        ] if not hist.empty else []
+        market_cap = currency = shares = None
+        try:
+            fi = t.fast_info
+            market_cap = _clean(fi.get("marketCap"))
+            currency = fi.get("currency")
+            shares = _clean(fi.get("shares"))
+        except Exception as exc:
+            log.warning("fast_info failed for %s: %s", ticker, exc)
+        return {
+            "closes": closes,
+            "market_cap": market_cap,
+            "currency": currency,
+            "shares": shares,
+            "retrieved_at": now_iso(),
+        }
+
+    return _cached("prices", ticker, load)
+
+
+def fetch_yahoo_news(ticker: str) -> list[dict]:
+    def load():
+        items = []
+        try:
+            raw = yf.Ticker(ticker).news or []
+        except Exception as exc:
+            log.warning("yahoo news failed for %s: %s", ticker, exc)
+            raw = []
+        for entry in raw:
+            c = entry.get("content") or entry
+            url = (c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url")
+            title = c.get("title")
+            if not title or not url:
+                continue
+            items.append(
+                {
+                    "title": title.strip(),
+                    "summary": (c.get("summary") or "").strip()[:400],
+                    "url": url,
+                    "publisher": (c.get("provider") or {}).get("displayName") or "Yahoo Finance",
+                    "published": c.get("pubDate"),
+                    "via": "Yahoo Finance",
+                }
+            )
+        return items
+
+    return _cached("ynews", ticker, load)

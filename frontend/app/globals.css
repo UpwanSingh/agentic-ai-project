@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #eef1ef;
+  --color-sheet: #fafbfa;
+  --color-ink: #1b2530;
+  --color-graphite: #56616b;
+  --color-rule: #d3d9d8;
+  --color-rule-soft: #e3e8e6;
+  --color-neel: #2f3f9e;
+  --color-neel-wash: #e6e9f6;
+  --color-gain: #22744b;
+  --color-gain-wash: #e3f0e8;
+  --color-loss: #b23b30;
+  --color-loss-wash: #f6e4e1;
+  --color-caution: #9a6510;
+  --color-caution-wash: #f5ecdc;
+
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-text-serif), ui-serif, Georgia, serif;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.35rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55rem;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.7rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.95rem;
+  --text-2xl: 2.125rem;
+  --text-2xl--line-height: 2.5rem;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--color-neel-wash);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-neel);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* Reading text of the report. */
+.prose-report {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  max-width: 68ch;
+}
+
+/* The one running agent gets a slow pulse; nothing else moves on its own. */
+@keyframes running {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(47 63 158 / 0.35); }
+  50% { box-shadow: 0 0 0 5px rgb(47 63 158 / 0); }
+}
+.marker-running {
+  animation: running 1.6s ease-in-out infinite;
+}
+
+/* Briefly marks the figure a citation jumped to. */
+@keyframes cited {
+  from { background-color: var(--color-neel-wash); }
+  to { background-color: transparent; }
+}
+.cited {
+  animation: cited 1.8s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker-running, .cited { animation: none; }
+  html { scroll-behavior: auto !important; }
+}
