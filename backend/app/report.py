@@ -17,13 +17,13 @@ def fmt_value(value, unit: str, currency: str | None = None) -> str:
     if unit == "price":
         return f"{_symbol(currency)}{value:,.2f}"
     if unit == "currency":
-        sym = _symbol(currency)
+        sym, sign, mag = _symbol(currency), "-" if value < 0 else "", abs(value)
         if currency == "INR":
-            return f"{sym}{value / 1e7:,.0f} cr"
+            return f"{sign}{sym}{mag / 1e7:,.0f} cr"
         for div, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
-            if abs(value) >= div:
-                return f"{sym}{value / div:,.2f}{suffix}"
-        return f"{sym}{value:,.0f}"
+            if mag >= div:
+                return f"{sign}{sym}{mag / div:,.2f}{suffix}"
+        return f"{sign}{sym}{mag:,.0f}"
     return f"{value}"
 
 
@@ -83,13 +83,19 @@ def render_markdown(state: dict) -> str:
 
     lines += ["## News and sentiment", "", news.get("summary", ""), ""]
     for n in news.get("items", []):
-        lines.append(f"- {n['id']} ({n['sentiment']}) [{n['title']}]({n['url']}), {n['publisher']}, {(n.get('published') or '')[:10]}")
+        status = "excluded by analyst" if n.get("excluded") else n["sentiment"]
+        lines.append(f"- {n['id']} ({status}) [{n['title']}]({n['url']}), {n['publisher']}, {(n.get('published') or '')[:10]}")
     lines.append("")
 
     reviews = state.get("reviews", [])
     if reviews:
         lines += ["## Analyst review", ""]
-        lines += [f"- {r['at'][:16].replace('T', ' ')} UTC: {r['decision']}" + (f", “{r['note']}”" if r["note"] else "") for r in reviews]
+        for r in reviews:
+            lines.append(f"- {r['at'][:16].replace('T', ' ')} UTC: {r['decision']}" + (f", “{r['note']}”" if r["note"] else ""))
+            if r.get("excluded_news"):
+                lines.append(f"  - Excluded headlines: {', '.join(r['excluded_news'])}")
+            for f in r.get("flags", []):
+                lines.append(f"  - Flagged {f['id']} as unreliable" + (f": {f['note']}" if f["note"] else "") + "; points relying on it were left out")
         lines.append("")
 
     lines += [

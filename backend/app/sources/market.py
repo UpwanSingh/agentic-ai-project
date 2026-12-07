@@ -86,6 +86,39 @@ def lookup_company(ticker: str) -> dict:
     return _cached("profile", ticker, load)
 
 
+EXCHANGE_ORDER = {"NSI": 0, "BSE": 1}
+EXCHANGE_LABEL = {"NSI": "NSE", "BSE": "BSE"}
+
+
+def search_listings(query: str) -> list[dict]:
+    """Equity listings matching a company name or symbol, Indian exchanges first."""
+    q = query.strip()
+
+    def load():
+        try:
+            quotes = yf.Search(q, max_results=10, news_count=0).quotes
+        except Exception as exc:
+            log.warning("search failed for %r: %s", q, exc)
+            return []
+        out = [
+            {
+                "symbol": x["symbol"],
+                "name": x.get("longname") or x.get("shortname") or x["symbol"],
+                "exchange": EXCHANGE_LABEL.get(x.get("exchange"), x.get("exchDisp") or x.get("exchange")),
+                "sector": x.get("sector"),
+                "_rank": EXCHANGE_ORDER.get(x.get("exchange"), 2),
+            }
+            for x in quotes
+            if x.get("quoteType") == "EQUITY" and x.get("symbol")
+        ]
+        out.sort(key=lambda r: r["_rank"])
+        for r in out:
+            del r["_rank"]
+        return out[:8]
+
+    return _cached("search", q.lower(), load)
+
+
 def _statement(frame) -> dict[str, dict[str, float | None]]:
     """DataFrame (rows=line items, cols=period ends) -> {period: {item: value}}, newest first."""
     out: dict[str, dict[str, float | None]] = {}

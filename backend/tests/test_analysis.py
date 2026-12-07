@@ -85,3 +85,30 @@ def test_lender_metrics_are_dropped():
     keys = {f["key"] for f in result["facts"]}
     assert "debt_to_equity" not in keys and "free_cash_flow" not in keys
     assert all(r["category"] not in ("Debt", "Liquidity", "Cash flow") for r in risk.build_register(result, {"tone": {}}))
+
+
+def test_excluding_headlines_recomputes_tone():
+    from app.analysis import review
+    news = {"items": [{"id": "N1", "sentiment": "negative"}, {"id": "N2", "sentiment": "positive"}, {"id": "N3", "sentiment": "negative"}]}
+    out = review.exclude_news(news, ["N1", "N3", "N9"])
+    assert out["excluded"] == ["N1", "N3"]
+    assert out["tone"]["negative"] == 0 and out["tone"]["positive"] == 1
+    assert [n["id"] for n in review.active_news(out)["items"]] == ["N2"]
+
+
+def test_flagged_evidence_removes_dependent_points():
+    from app.analysis import review
+    signals = [{"evidence": ["F1"]}, {"evidence": ["F2", "N1"]}, {"evidence": []}]
+    conflicts = [{"a": {"evidence": ["F2"]}, "b": {"evidence": ["N1"]}}]
+    kept, kept_conflicts = review.drop_flagged(signals, conflicts, {"F2"})
+    assert kept == [{"evidence": ["F1"]}, {"evidence": []}] and kept_conflicts == []
+
+
+def test_structural_break_is_flagged_and_skips_cagr():
+    stmts = _statements()
+    stmts["income"]["2024-03-31"]["Total Revenue"] = 9000.0  # demerger-sized drop afterwards
+    result = fin.analyse("TEST.NS", stmts, _prices())
+    assert result["metrics"]["structural_break"] == "FY2024 to FY2025"
+    assert "revenue_cagr_3y" not in {f["key"] for f in result["facts"]}
+    assert any(r["category"] == "Data" for r in risk.build_register(result, {"tone": {}}))
+    assert fmt_value(-1.284e10, "currency", "INR") == "-₹1,284 cr"

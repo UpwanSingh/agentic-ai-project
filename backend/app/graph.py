@@ -17,6 +17,7 @@ from langgraph.types import interrupt
 
 from app import llm, store
 from app.analysis import financials as fin
+from app.analysis import review as review_rules
 from app.analysis import risk as risk_rules
 from app.analysis import sentiment, thesis
 from app.config import DATA_DIR
@@ -224,25 +225,46 @@ def request_review(state: ResearchState) -> ResearchState:
 
 def human_review(state: ResearchState) -> ResearchState:
     decision = interrupt({"kind": "findings_validation"})
+    known = _known_ids(state)
+    flags = [
+        {"id": f["id"], "note": (f.get("note") or "").strip()[:300]}
+        for f in decision.get("flags", [])
+        if isinstance(f, dict) and f.get("id") in known
+    ]
+    news_ids = {n["id"] for n in state.get("news", {}).get("items", [])}
+    excluded = [i for i in decision.get("excluded_news", []) if i in news_ids]
     review = {
         "decision": decision.get("decision"),
         "note": (decision.get("note") or "").strip(),
         "agents": [a for a in decision.get("agents", []) if a in ("financial", "news")],
+        "flags": flags,
+        "excluded_news": excluded,
         "at": market.now_iso(),
     }
     reviews = [*state.get("reviews", []), review]
     update: ResearchState = {"reviews": reviews}
+    note = f": {review['note']}" if review["note"] else ""
     if review["decision"] == "rerun":
         agents = review["agents"] or ["financial", "news"]
         update["rerun"] = agents
         if decision.get("news_query"):
             update["news_query"] = decision["news_query"].strip()
-        _log("human", "decision", f"Asked to re-run {', '.join(agents)}" + (f": {review['note']}" if review["note"] else ""))
+        _log("human", "decision", f"Asked to re-run {', '.join(agents)}{note}")
     elif review["decision"] == "reject":
         update["outcome"] = "rejected"
-        _log("human", "decision", "Rejected the findings" + (f": {review['note']}" if review["note"] else ""))
+        _log("human", "decision", f"Rejected the findings{note}")
     else:
-        _log("human", "decision", "Approved the findings" + (f": {review['note']}" if review["note"] else ""))
+        if excluded:
+            news = review_rules.exclude_news(state["news"], excluded)
+            risk = state.get("risk", {})
+            items = risk_rules.build_register(state.get("financial", {}), review_rules.active_news(news))
+            update["news"] = news
+            update["risk"] = {**risk, "items": items}
+            _log("human", "decision", f"Excluded {len(excluded)} {'headline' if len(excluded) == 1 else 'headlines'} "
+                 f"({', '.join(excluded)}); tone and risks recomputed")
+        for f in flags:
+            _log("human", "decision", f"Flagged {f['id']} as unreliable" + (f": {f['note']}" if f["note"] else ""))
+        _log("human", "decision", f"Approved the findings{note}")
     return update
 
 
@@ -257,11 +279,16 @@ def route_review(state: ResearchState) -> list[str] | Literal["thesis_report", "
 
 def thesis_report(state: ResearchState) -> ResearchState:
     _log("thesis", "started", "Weighing bull and bear evidence and checking for conflicts between agents")
-    financial, news, risk = state.get("financial", {}), state.get("news", {}), state.get("risk", {})
+    financial, risk = state.get("financial", {}), state.get("risk", {})
+    news = review_rules.active_news(state.get("news", {}))
+    reviews = state.get("reviews", [])
+    flagged = {f["id"] for r in reviews for f in r.get("flags", [])}
     signals = thesis.build_signals(financial, news, risk.get("items", []))
     conflicts = thesis.find_conflicts(financial, news, risk.get("items", []))
+    signals, conflicts = review_rules.drop_flagged(signals, conflicts, flagged)
     balance = thesis.stance_balance(signals)
-    notes = [r["note"] for r in state.get("reviews", []) if r.get("note")]
+    notes = [r["note"] for r in reviews if r.get("note")]
+    notes += [f"{f['id']} flagged as unreliable: {f['note'] or 'no reason given'}" for r in reviews for f in r.get("flags", [])]
 
     summary, questions = None, []
     reply = llm.complete_json(

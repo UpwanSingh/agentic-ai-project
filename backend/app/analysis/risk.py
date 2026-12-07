@@ -73,6 +73,12 @@ def build_register(financial: dict, news: dict) -> list[dict]:
         add("Sentiment", "medium", "Coverage is running negative",
             f"{tone['negative']} of {tone['total']} recent headlines read negative.", negatives)
 
+    brk = m.get("structural_break")
+    if brk:
+        add("Data", "medium", "Reported history has a structural break",
+            f"Revenue changes by more than 2.5x between {brk}, which usually reflects a demerger, merger or restatement. "
+            "Multi-year comparisons across that point may not be like for like.", _fid(financial, "revenue"))
+
     items.sort(key=lambda r: SEVERITY_ORDER[r["severity"]])
     for i, item in enumerate(items, 1):
         item["id"] = f"R{i}"

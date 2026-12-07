@@ -144,7 +144,14 @@ def analyse(ticker: str, statements: dict, prices: dict) -> dict:
     m["net_income"] = y0["net_income"]
     m["revenue_growth"] = growth(y0["revenue"], y1.get("revenue"))
     m["net_income_growth"] = growth(y0["net_income"], y1.get("net_income"))
-    if len(years) >= 4:
+    # A revenue jump this size between adjacent years signals a demerger, merger or restatement.
+    m["structural_break"] = None
+    for newer, older in zip(years, years[1:]):
+        ratio = safe_div(newer["revenue"], older["revenue"])
+        if ratio is not None and (ratio > 2.5 or ratio < 0.4):
+            m["structural_break"] = f"{older['label']} to {newer['label']}"
+            break
+    if len(years) >= 4 and not m["structural_break"]:
         m["revenue_cagr_3y"] = cagr(y0["revenue"], years[3]["revenue"], 3)
     m["operating_margin"] = y0["operating_margin"]
     m["operating_margin_prev"] = y1.get("operating_margin")
