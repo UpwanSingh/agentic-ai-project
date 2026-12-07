@@ -12,12 +12,15 @@ export function formatValue(value: number | null | undefined, unit: Fact["unit"]
       return `${value.toFixed(2)}x`;
     case "price":
       return `${sym}${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    case "currency":
-      if (currency === "INR") return `${sym}${Math.round(value / 1e7).toLocaleString("en-IN")} cr`;
+    case "currency": {
+      const sign = value < 0 ? "\u2212" : "";
+      const abs = Math.abs(value);
+      if (currency === "INR") return `${sign}${sym}${Math.round(abs / 1e7).toLocaleString("en-IN")} cr`;
       for (const [div, suffix] of [[1e12, "T"], [1e9, "B"], [1e6, "M"]] as const) {
-        if (Math.abs(value) >= div) return `${sym}${(value / div).toFixed(2)}${suffix}`;
+        if (abs >= div) return `${sign}${sym}${(abs / div).toFixed(2)}${suffix}`;
       }
-      return `${sym}${Math.round(value).toLocaleString()}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString()}`;
+    }
     default:
       return String(value);
   }

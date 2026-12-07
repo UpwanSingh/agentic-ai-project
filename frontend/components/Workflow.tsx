@@ -12,6 +12,19 @@ const STEPS: { agent: AgentName; label: string; parallelWith?: AgentName }[] = [
   { agent: "thesis", label: "Thesis and report" },
 ];
 
+/** Seconds from the agent's most recent start to its following finish (or to now, while running). */
+function duration(agent: AgentName, events: ActivityEvent[], now: number): number | null {
+  const own = events.filter((e) => e.agent === agent && (e.kind === "started" || e.kind === "done"));
+  const lastStart = own.findLast((e) => e.kind === "started");
+  if (!lastStart) return null;
+  const end = own.find((e) => e.kind === "done" && e.seq > lastStart.seq);
+  return ((end ? Date.parse(end.at) : now) - Date.parse(lastStart.at)) / 1000;
+}
+
+function fmtSeconds(s: number) {
+  return s < 1 ? "under a second" : s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+}
+
 function stepState(agent: AgentName, events: ActivityEvent[], status: RunDetail["run"]["status"]): StepState {
   if (agent === "human") {
     if (status === "awaiting_review") return "waiting";
@@ -41,11 +54,13 @@ const STATE_TEXT: Record<StepState, string> = {
   failed: "Stopped",
 };
 
-export function Workflow({ detail }: { detail: RunDetail }) {
+export function Workflow({ detail, now }: { detail: RunDetail; now: number }) {
   return (
     <ol className="relative" aria-label="Research workflow">
       {STEPS.map((step, i) => {
         const state = stepState(step.agent, detail.events, detail.run.status);
+        const secs = step.agent === "human" ? null : duration(step.agent, detail.events, now);
+        const timing = secs === null ? "" : state === "running" ? `, ${fmtSeconds(secs)} so far` : state === "done" ? ` in ${fmtSeconds(secs)}` : "";
         const isParallelSecond = step.agent === "news";
         return (
           <li key={step.agent} className={`relative flex gap-3 pb-4 ${isParallelSecond ? "pl-5" : ""}`}>
@@ -57,6 +72,7 @@ export function Workflow({ detail }: { detail: RunDetail }) {
               <div className={`text-sm font-medium ${state === "pending" ? "text-graphite" : "text-ink"}`}>{step.label}</div>
               <div className="text-xs text-graphite">
                 {STATE_TEXT[state]}
+                {timing}
                 {step.parallelWith && state !== "pending" ? `, in parallel with ${AGENT_LABEL[step.parallelWith].toLowerCase()}` : ""}
               </div>
             </div>
@@ -81,7 +97,7 @@ export function ActivityLog({ events }: { events: ActivityEvent[] }) {
     <ol className="space-y-3" aria-label="Agent activity" aria-live="polite">
       {[...events].reverse().map((e) => (
         <li key={e.seq} className="grid grid-cols-[4.25rem_1fr] gap-2 text-sm">
-          <time dateTime={e.at} className="pt-px text-xs leading-5 text-graphite tabular-nums">
+          <time dateTime={e.at} className="pt-px text-xs leading-5 text-graphite">
             {formatTime(e.at)}
           </time>
           <div>

@@ -81,3 +81,13 @@
   .marker-running, .cited { animation: none; }
   html { scroll-behavior: auto !important; }
 }
+
+/* Printed report: no app chrome or review controls, just the document. */
+@media print {
+  @page { margin: 16mm 14mm; }
+  html { background: #fff; font-size: 12px; }
+  body { color: #000; }
+  header nav, [role="tooltip"] { display: none !important; }
+  section, figure, tr, li { break-inside: avoid; }
+  h2, h3, h4 { break-after: avoid; }
+}
