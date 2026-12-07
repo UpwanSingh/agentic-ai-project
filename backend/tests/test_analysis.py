@@ -77,3 +77,11 @@ def test_ticker_normalisation_and_formatting():
     assert normalise_ticker("RELIANCE.BO") == "RELIANCE.BO"
     assert fmt_value(1e11, "currency", "INR") == "₹10,000 cr"
     assert fmt_value(0.1234, "pct") == "12.3%"
+
+
+def test_lender_metrics_are_dropped():
+    result = fin.analyse("BANK.NS", _statements(), _prices())
+    fin.drop_for_lenders(result)
+    keys = {f["key"] for f in result["facts"]}
+    assert "debt_to_equity" not in keys and "free_cash_flow" not in keys
+    assert all(r["category"] not in ("Debt", "Liquidity", "Cash flow") for r in risk.build_register(result, {"tone": {}}))

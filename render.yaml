@@ -8,11 +8,7 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      # Optional. Empty uses the keyless Pollinations tier; a free Groq key
+      # (console.groq.com/keys) switches to Groq with no 45-second limit.
       - key: LLM_API_KEY
-        sync: false # paste your free Groq key in the Render dashboard
-      - key: LLM_BASE_URL
-        value: https://api.groq.com/openai/v1
-      - key: LLM_MODEL
-        value: openai/gpt-oss-120b
-      - key: LLM_MODEL_FAST
-        value: openai/gpt-oss-20b
+        sync: false

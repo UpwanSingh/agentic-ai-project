@@ -222,3 +222,17 @@ def analyse(ticker: str, statements: dict, prices: dict) -> dict:
     add("max_drawdown", "Largest fall from a peak, 1 year", price.get("max_drawdown"), "pct", period=as_of, source=px_src, url=px_url)
 
     return {"facts": book.facts, "metrics": m, "years": years, "price": price, "currency": prices.get("currency")}
+
+
+# Debt is a bank's raw material and it has no meaningful current ratio or free cash flow,
+# so these measures mislead for lenders and insurers.
+LENDER_SKIP = {"debt_to_equity", "net_debt", "net_debt_to_ebitda", "current_ratio", "interest_coverage",
+               "free_cash_flow", "fcf_margin", "ev_to_ebitda", "operating_margin", "operating_margin_prev"}
+
+
+def drop_for_lenders(result: dict) -> None:
+    result["facts"] = [f for f in result["facts"] if f["key"] not in LENDER_SKIP]
+    for key in LENDER_SKIP:
+        result["metrics"][key] = None
+    result["metrics"]["negative_fcf_years"] = 0
+    result["lender"] = True

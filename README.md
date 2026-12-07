@@ -34,10 +34,12 @@ Every agent step and human decision goes into an audit log shown in the UI.
 |---|---|---|
 | Statements, prices, company profile | Yahoo Finance via `yfinance` | No |
 | News | Google News RSS and Yahoo Finance news | No |
-| Language model | Groq free tier (any OpenAI-compatible endpoint works) | Free key, optional |
-| Hosting | Render free web service | Free account |
+| Language model | Pollinations anonymous tier by default; Groq free tier if you add a key | No (Groq: free key) |
+| Hosting | Render free web service, or a Cloudflare quick tunnel from any machine | Render: free account; tunnel: none |
 
-Without `LLM_API_KEY` the app still runs end to end: summaries and headline tone come from built-in rules.
+Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news and
+thesis agents call the model; the others use built-in rules. With `LLM_API_KEY` set (Groq), every agent uses the
+model. If the model is unavailable, every agent falls back to its rules, so a run always completes.
 
 ## Run locally
 
@@ -62,11 +64,21 @@ Tests: `cd backend && .venv/bin/python -m pytest`.
 Or run the production image: `docker build -t researchdesk . && docker run -p 8000:8000 -e LLM_API_KEY=... researchdesk`,
 then open http://localhost:8000.
 
+## Share it from your machine (no account)
+
+```bash
+docker build -t researchdesk .
+docker run -d --name researchdesk --restart unless-stopped -p 8000:8000 -v researchdesk-data:/app/data researchdesk
+cloudflared tunnel --url http://localhost:8000   # prints a public https://<words>.trycloudflare.com URL
+```
+
+The URL lives only while that machine is awake and the tunnel is running, and changes each time it restarts.
+
 ## Deploy free on Render
 
 1. Sign in at [render.com](https://render.com) with GitHub and allow access to this repository.
 2. New, then Blueprint, pick this repository. Render reads `render.yaml`.
-3. Paste your Groq key into `LLM_API_KEY` (or leave it empty) and deploy.
+3. Optionally paste a Groq key into `LLM_API_KEY`, then deploy.
 
 The free plan sleeps after 15 minutes without traffic, so the first request after that takes about a minute.
 Its disk is not persistent: past runs are lost on each redeploy or restart. Move to a free Postgres

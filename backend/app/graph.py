@@ -94,6 +94,8 @@ def financial_agent(state: ResearchState) -> ResearchState:
     if not statements["income"]:
         raise ValueError(f"No financial statements were found for {ticker}. Check the symbol, for example TCS or INFY.")
     result = fin.analyse(ticker, statements, prices)
+    if state["company"].get("sector") == "Financial Services":
+        fin.drop_for_lenders(result)
     m = result["metrics"]
 
     summary = None
@@ -101,7 +103,8 @@ def financial_agent(state: ResearchState) -> ResearchState:
         "Write a short financial summary (3-4 sentences) for an analyst, citing fact IDs in square brackets.\n"
         f"Company: {state['company']['name']} ({ticker}), currency {result.get('currency')}.\n"
         f"Facts:\n{_facts_for_prompt(result)}\n"
-        'Return {"summary": "..."}'
+        'Return {"summary": "..."}',
+        purpose="financial",
     )
     if reply and isinstance(reply.get("summary"), str):
         summary = reply["summary"].strip()
@@ -156,6 +159,7 @@ def news_agent(state: ResearchState) -> ResearchState:
             "then summarise the coverage in 2-3 sentences citing headline IDs in square brackets and list up to 4 recurring themes.\n"
             f"{listing}\n"
             'Return {"items": [{"id": "N1", "sentiment": "positive"}], "summary": "...", "themes": ["..."]}',
+            purpose="news",
             fast=True,
         )
         if reply:
@@ -192,7 +196,8 @@ def risk_agent(state: ResearchState) -> ResearchState:
         f"Facts:\n{_facts_for_prompt(financial)}\n"
         f"News summary: {llm.untrusted(news.get('summary', ''))}\n"
         f"Risk register: {json.dumps([{k: r[k] for k in ('id', 'severity', 'title', 'detail')} for r in items])}\n"
-        'Return {"summary": "...", "challenges": [{"text": "...", "evidence": ["F3"]}]}'
+        'Return {"summary": "...", "challenges": [{"text": "...", "evidence": ["F3"]}]}',
+        purpose="risk",
     )
     known = _known_ids(state) | {r["id"] for r in items}
     if reply:
@@ -267,6 +272,8 @@ def thesis_report(state: ResearchState) -> ResearchState:
         "Write a balanced 3-4 sentence overview that presents the competing views without picking a side, citing IDs in "
         "square brackets, and up to 3 open questions the analyst should investigate next.\n"
         'Return {"summary": "...", "questions": ["..."]}',
+        purpose="thesis",
+        max_wait=50,  # runs after human review, so a short wait for the rate limit is acceptable
     )
     if reply:
         summary = reply.get("summary") if isinstance(reply.get("summary"), str) else None
