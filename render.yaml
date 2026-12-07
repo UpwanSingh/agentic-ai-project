@@ -1,0 +1,18 @@
+# Render Blueprint: one free web service running the Dockerfile.
+services:
+  - type: web
+    name: researchdesk
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: LLM_API_KEY
+        sync: false # paste your free Groq key in the Render dashboard
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_MODEL_FAST
+        value: openai/gpt-oss-20b
