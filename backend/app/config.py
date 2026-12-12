@@ -2,7 +2,11 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
+# Vercel Functions: no shared disk, no background threads, only /tmp is writable.
+SERVERLESS = bool(os.getenv("VERCEL"))
+DATA_DIR = Path(os.getenv("DATA_DIR", "/tmp/researchdesk" if SERVERLESS else BASE_DIR / "data"))
+# Postgres (e.g. Neon) when set; otherwise SQLite files in DATA_DIR.
+DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
 STATIC_DIR = Path(os.getenv("STATIC_DIR", BASE_DIR / "static"))
 
 # Any OpenAI-compatible chat endpoint works.

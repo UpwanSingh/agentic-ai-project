@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type RunDetail } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { buildEvidence, CitedText, EvidenceProvider } from "./Cite";
@@ -24,6 +24,7 @@ const SECTIONS = [
 ] as const;
 
 const TITLE_PREFIX: Record<RunDetail["run"]["status"], string> = {
+  queued: "Starting",
   running: "Researching",
   awaiting_review: "Review needed",
   completed: "Report ready",
@@ -163,6 +164,7 @@ function RunPage({ id }: { id: string }) {
   const [now, setNow] = useState(() => Date.now());
   const load = useCallback(() => setRefresh((n) => n + 1), []);
   const draft = useReviewDraft();
+  const started = useRef(false);
 
   // Fetch the run, and keep polling while agents are working.
   useEffect(() => {
@@ -174,7 +176,12 @@ function RunPage({ id }: { id: string }) {
         if (cancelled) return;
         setDetail(next);
         setError(null);
-        if (next.run.status === "running") timer = setTimeout(tick, POLL_MS);
+        if (next.run.status === "queued" && !started.current) {
+          // Serverless hosting: this request runs the agents, so it is not awaited here.
+          started.current = true;
+          api.advance(id).catch(() => {});
+        }
+        if (next.run.status === "running" || next.run.status === "queued") timer = setTimeout(tick, POLL_MS);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not load this run.");
       }
@@ -188,7 +195,7 @@ function RunPage({ id }: { id: string }) {
 
   const status = detail?.run.status;
   useEffect(() => {
-    if (status !== "running") return;
+    if (status !== "running" && status !== "queued") return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [status]);
@@ -210,7 +217,7 @@ function RunPage({ id }: { id: string }) {
 
   const { run, company, financial, news, risk, thesis } = detail;
   const reviewing = run.status === "awaiting_review";
-  const running = run.status === "running";
+  const running = run.status === "running" || run.status === "queued";
   const available = [thesis && "thesis", financial && "financials", risk && "risks", news && "news", financial && "sources"]
     .filter(Boolean)
     .join(",");

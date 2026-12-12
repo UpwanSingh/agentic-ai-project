@@ -15,7 +15,7 @@ from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from app import llm, store
+from app import config, llm, store
 from app.analysis import financials as fin
 from app.analysis import review as review_rules
 from app.analysis import risk as risk_rules
@@ -347,5 +347,13 @@ def build_graph():
     g.add_conditional_edges("human_review", route_review, ["financial", "news", "thesis_report", END])
     g.add_edge("thesis_report", END)
 
-    conn = sqlite3.connect(DATA_DIR / "checkpoints.db", check_same_thread=False)
-    return g.compile(checkpointer=SqliteSaver(conn))
+    if config.DATABASE_URL:
+        from langgraph.checkpoint.postgres import PostgresSaver
+
+        from app.db import pool
+
+        saver = PostgresSaver(pool())
+        saver.setup()
+    else:
+        saver = SqliteSaver(sqlite3.connect(DATA_DIR / "checkpoints.db", check_same_thread=False))
+    return g.compile(checkpointer=saver)

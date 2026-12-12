@@ -16,7 +16,7 @@ from app import config
 log = logging.getLogger(__name__)
 
 _gate = threading.Lock()
-_last_call = 0.0
+_last_call = float("-inf")  # no call made yet; monotonic time can start near zero
 
 GUARDRAILS = (
     "You are part of an equity research tool that supports, but never replaces, a human analyst. "

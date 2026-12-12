@@ -19,23 +19,25 @@ export function ReviewPanel({ detail, draft, onChange }: { detail: RunDetail; dr
   const nFlags = Object.keys(draft.flags).length;
   const nExcluded = draft.excluded.length;
 
-  async function send(decision: "approve" | "rerun" | "reject") {
+  function send(decision: "approve" | "rerun" | "reject") {
     setBusy(true);
     setError(null);
-    try {
-      await api.review(detail.run.id, {
-        decision,
-        note,
-        agents: decision === "rerun" ? agents : [],
-        news_query: decision === "rerun" && agents.includes("news") && query.trim() ? query : undefined,
-        excluded_news: decision === "approve" ? draft.excluded : [],
-        flags: decision === "approve" ? Object.entries(draft.flags).map(([id, note]) => ({ id, note })) : [],
-      });
-      onChange();
-    } catch (e) {
+    const sent = api.review(detail.run.id, {
+      decision,
+      note,
+      agents: decision === "rerun" ? agents : [],
+      news_query: decision === "rerun" && agents.includes("news") && query.trim() ? query : undefined,
+      excluded_news: decision === "approve" ? draft.excluded : [],
+      flags: decision === "approve" ? Object.entries(draft.flags).map(([id, note]) => ({ id, note })) : [],
+    });
+    // On serverless hosting the request stays open while the agents work, so start
+    // following progress as soon as the run has been picked up rather than when it ends.
+    const follow = setTimeout(onChange, 600);
+    sent.then(onChange).catch((e) => {
+      clearTimeout(follow);
       setError(e instanceof Error ? e.message : "Could not send your decision.");
       setBusy(false);
-    }
+    });
   }
 
   return (

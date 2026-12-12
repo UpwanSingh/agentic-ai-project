@@ -12,7 +12,7 @@ import { formatDateTime } from "@/lib/format";
 const FILTERS: { label: string; match: (s: RunStatus) => boolean }[] = [
   { label: "All", match: () => true },
   { label: "Needs you", match: (s) => s === "awaiting_review" || s === "completed" },
-  { label: "In progress", match: (s) => s === "running" },
+  { label: "In progress", match: (s) => s === "running" || s === "queued" },
   { label: "Approved", match: (s) => s === "approved" },
   { label: "Stopped", match: (s) => s === "rejected" || s === "failed" },
 ];

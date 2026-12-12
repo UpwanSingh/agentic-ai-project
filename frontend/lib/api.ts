@@ -1,6 +1,6 @@
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
-export type RunStatus = "running" | "awaiting_review" | "completed" | "approved" | "rejected" | "failed";
+export type RunStatus = "queued" | "running" | "awaiting_review" | "completed" | "approved" | "rejected" | "failed";
 export type Timeframe = "1 month" | "3 months" | "6 months" | "1 year";
 export type AgentName = "orchestrator" | "financial" | "news" | "risk" | "human" | "thesis";
 
@@ -176,5 +176,7 @@ export const api = {
   review: (id: string, body: ReviewPayload) =>
     request<{ ok: boolean }>(`/api/runs/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
   approve: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/approve`, { method: "POST" }),
+  // Serverless hosting starts queued runs from the browser; the request stays open while agents work.
+  advance: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/advance`, { method: "POST" }),
   reportUrl: (id: string) => `${BASE}/api/runs/${id}/report.md`,
 };

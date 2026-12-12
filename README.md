@@ -4,6 +4,8 @@ Specialised agents research a listed company, a human approves the findings, and
 source-backed report with bull and bear cases. Research support only: it never gives investment advice
 or places trades.
 
+**Live:** https://researchdesk-eight.vercel.app
+
 This is Phase 0 of the [project proposal](#roadmap): one company per run, four agents, one review checkpoint,
 and a report you can export.
 
@@ -35,7 +37,8 @@ Every agent step and human decision goes into an audit log shown in the UI.
 | Statements, prices, company profile | Yahoo Finance via `yfinance` | No |
 | News | Google News RSS and Yahoo Finance news | No |
 | Language model | Pollinations anonymous tier by default; Groq free tier if you add a key | No (Groq: free key) |
-| Hosting | Render free web service, or a Cloudflare quick tunnel from any machine | Render: free account; tunnel: none |
+| Hosting | Vercel Hobby (dashboard and API) | Free account |
+| Database | Neon Postgres free plan, through the Vercel Marketplace | No (provisioned by Vercel) |
 
 Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news and
 thesis agents call the model; the others use built-in rules. With `LLM_API_KEY` set (Groq), every agent uses the
@@ -64,6 +67,26 @@ Tests: `cd backend && .venv/bin/python -m pytest`.
 Or run the production image: `docker build -t researchdesk . && docker run -p 8000:8000 -e LLM_API_KEY=... researchdesk`,
 then open http://localhost:8000.
 
+## Deploy on Vercel (how the live site runs)
+
+`vercel.json` deploys two services from this repo: `frontend/` (the static dashboard) and `backend/` (FastAPI as a
+Python function), with `/api/*` routed to the backend. Neon Postgres stores runs, the activity log and LangGraph
+checkpoints, because function instances share no disk.
+
+Functions can't keep background threads alive, so with `VERCEL` set a new run is saved as `queued` and the browser
+starts it with `POST /api/runs/{id}/advance`. That request stays open while the agents work (Hobby allows 300 s
+per request) and the page polls for progress. A review works the same way. A run cut off by the time limit is marked
+failed after six minutes, with a Try again button.
+
+First-time setup with the Vercel CLI:
+
+```bash
+vercel link --yes --project researchdesk
+vercel install neon --name researchdesk-db --billing-plan free_v3 -e production -e preview -e development
+vercel env add LLM_API_KEY production   # optional Groq key
+vercel deploy --prod
+```
+
 ## Share it from your machine (no account)
 
 ```bash
@@ -74,24 +97,25 @@ cloudflared tunnel --url http://localhost:8000   # prints a public https://<word
 
 The URL lives only while that machine is awake and the tunnel is running, and changes each time it restarts.
 
-## Deploy free on Render
+## Alternative: Render
 
 1. Sign in at [render.com](https://render.com) with GitHub and allow access to this repository.
 2. New, then Blueprint, pick this repository. Render reads `render.yaml`.
 3. Optionally paste a Groq key into `LLM_API_KEY`, then deploy.
 
 The free plan sleeps after 15 minutes without traffic, so the first request after that takes about a minute.
-Its disk is not persistent: past runs are lost on each redeploy or restart. Move to a free Postgres
-(Neon or Supabase) in Phase 1 to keep them.
+Its disk is not persistent, so set `DATABASE_URL` to a free Postgres (Neon or Supabase) to keep past runs.
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/api/search?q=` | Find listings by company name or symbol |
 | `POST` | `/api/runs` | Start a run: `{ticker, objective, timeframe}` |
+| `POST` | `/api/runs/{id}/advance` | Run a queued run's agents (serverless hosting) |
 | `GET` | `/api/runs` | List runs |
 | `GET` | `/api/runs/{id}` | Run status, findings, thesis and activity log |
-| `POST` | `/api/runs/{id}/review` | `{decision: approve, rerun or reject, note, agents, news_query}` |
+| `POST` | `/api/runs/{id}/review` | `{decision: approve, rerun or reject, note, agents, news_query, excluded_news, flags}` |
 | `POST` | `/api/runs/{id}/approve` | Approve the final report |
 | `GET` | `/api/runs/{id}/report.md` | Download the report as Markdown |
 
