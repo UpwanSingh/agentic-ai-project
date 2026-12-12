@@ -192,3 +192,27 @@ def test_timeouts_move_on_and_backup_provider_answers_last(monkeypatch):
     assert [c for c in calls if c[0] == "primary"] == [("primary", "main")] * 2 + [("primary", "fast")] * 2
     # Used again within 45 seconds: skipped, so the caller falls back to rules.
     assert llm.complete_json("x", purpose="thesis") is None
+
+
+def test_postgres_pool_checks_connections_before_use(monkeypatch):
+    # Neon drops idle connections; a pooled one must be checked before use or the next request fails.
+    import psycopg_pool
+    from app import config, db
+
+    seen = {}
+
+    class FakePool:
+        check_connection = psycopg_pool.ConnectionPool.check_connection
+
+        def __init__(self, conninfo, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(psycopg_pool, "ConnectionPool", FakePool)
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql://example/db")
+    db.pool.cache_clear()
+    try:
+        db.pool()
+    finally:
+        db.pool.cache_clear()
+    assert seen["check"] is psycopg_pool.ConnectionPool.check_connection
+    assert seen["max_idle"] < 300  # retire idle connections before Neon's 5-minute suspend
