@@ -41,8 +41,8 @@ Every agent step and human decision goes into an audit log shown in the UI.
 | Database | Neon Postgres free plan, through the Vercel Marketplace | No (provisioned by Vercel) |
 
 With `LLM_API_KEY` set, every agent uses the model: the main model writes the financial, risk and thesis text and the
-fast model classifies headline tone. If the main model is busy or out of quota (429 or 5xx), the fast model answers
-instead. Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news
+fast model classifies headline tone. If a model is busy or out of quota (429 or 5xx) it is retried once, then the
+next model in line answers: main, fast, then any in `LLM_FALLBACK_MODELS`. Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news
 and thesis agents call it. If no model answers, every agent falls back to its rules, so a run always completes.
 See `backend/.env.example` for Gemini and Groq settings.
 
