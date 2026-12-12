@@ -141,6 +141,25 @@ export function Cites({ ids }: { ids: string[] }) {
   );
 }
 
+const CITATION = /[[(]((?:[FNR]\d+(?:,\s*)?)+)[\])]/g;
+
+/** IDs already cited inline in text, so evidence lists can skip them. */
+export function citedIn(text: string): Set<string> {
+  return new Set([...text.matchAll(CITATION)].flatMap((m) => m[1].split(/,\s*/)));
+}
+
+/** Text with its inline citations, followed by any evidence IDs the text does not already cite. */
+export function CitedTextWithEvidence({ text, evidence }: { text: string; evidence: string[] }) {
+  const cited = citedIn(text);
+  const rest = evidence.filter((id, i) => !cited.has(id) && evidence.indexOf(id) === i);
+  return (
+    <>
+      <CitedText text={text} />
+      {rest.length > 0 && <> <Cites ids={rest} /></>}
+    </>
+  );
+}
+
 /** Renders model or rule text, turning [F3], [F3, N2] or (F3) references into citation buttons. */
 export function CitedText({ text }: { text: string }) {
   const parts = text.split(/([[(](?:[FNR]\d+(?:,\s*)?)+[\])])/g);

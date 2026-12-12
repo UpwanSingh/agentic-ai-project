@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Fact, RunDetail } from "@/lib/api";
 import { formatDate, formatValue } from "@/lib/format";
-import { Cites, CitedText } from "./Cite";
+import { Cites, CitedText, CitedTextWithEvidence } from "./Cite";
 
 /** Evidence-level decisions an analyst makes during review. */
 export interface ReviewDraft {
@@ -309,7 +309,7 @@ export function Risks({ risk }: { risk: NonNullable<RunDetail["risk"]> }) {
           <h4 className="mb-2 text-sm font-semibold">Challenges to the optimistic reading</h4>
           <ul className="prose-report list-disc space-y-1.5 pl-5 marker:text-graphite">
             {risk.challenges.map((c, i) => (
-              <li key={i}><CitedText text={c.text} /> <Cites ids={c.evidence} /></li>
+              <li key={i}><CitedTextWithEvidence text={c.text} evidence={c.evidence} /></li>
             ))}
           </ul>
         </div>
