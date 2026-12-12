@@ -22,7 +22,11 @@ LLM_MODEL = os.getenv("LLM_MODEL", "openai" if KEYLESS else "openai/gpt-oss-120b
 LLM_MODEL_FAST = os.getenv("LLM_MODEL_FAST", "openai" if KEYLESS else "openai/gpt-oss-20b")
 # Tried in order after the main and fast models when those are busy or out of quota.
 LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()]
-LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "45"))
+# A slow call is treated as busy and passed to the next model, so keep this well under the function time limit.
+LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "25"))
+# A different provider tried once every configured model has failed. Empty disables it.
+LLM_BACKUP_BASE_URL = os.getenv("LLM_BACKUP_BASE_URL", "" if KEYLESS else "https://text.pollinations.ai/openai").rstrip("/")
+LLM_BACKUP_MODEL = os.getenv("LLM_BACKUP_MODEL", "openai")
 # Sent only when set; gpt-oss models spend fewer tokens thinking at "low".
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "" if KEYLESS else "low").strip()
 # Minimum gap between calls, and which agents may call the model, on rate-limited keyless tiers.

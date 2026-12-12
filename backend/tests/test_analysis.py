@@ -160,3 +160,35 @@ def test_llm_uses_extra_fallback_models(monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", fake_post)
     assert llm.complete_json("x", purpose="news", fast=True) == {"items": []}
     assert calls == ["fast", "fast", "spare"]
+
+
+def test_timeouts_move_on_and_backup_provider_answers_last(monkeypatch):
+    import httpx
+    from app import config, llm
+
+    monkeypatch.setattr(config, "LLM_DISABLED", False)
+    monkeypatch.setattr(config, "LLM_PURPOSES", {"thesis"})
+    monkeypatch.setattr(config, "LLM_MIN_INTERVAL", 0)
+    monkeypatch.setattr(config, "LLM_MODEL", "main")
+    monkeypatch.setattr(config, "LLM_MODEL_FAST", "fast")
+    monkeypatch.setattr(config, "LLM_FALLBACK_MODELS", [])
+    monkeypatch.setattr(config, "LLM_BASE_URL", "https://primary")
+    monkeypatch.setattr(config, "LLM_BACKUP_BASE_URL", "https://backup")
+    monkeypatch.setattr(llm, "RETRY_DELAY", 0)
+    monkeypatch.setattr(llm, "_backup_last", float("-inf"))
+    calls = []
+
+    def fake_post(url, headers, json, timeout):
+        calls.append((url.split("/")[2], json["model"]))
+        request = httpx.Request("POST", url)
+        if url.startswith("https://primary"):
+            raise httpx.ReadTimeout("slow", request=request)
+        assert "reasoning_effort" not in json and not headers
+        return httpx.Response(200, request=request, json={"choices": [{"message": {"content": '{"summary": "backup"}'}}]})
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    assert llm.complete_json("x", purpose="thesis") == {"summary": "backup"}
+    assert calls[-1] == ("backup", config.LLM_BACKUP_MODEL)
+    assert [c for c in calls if c[0] == "primary"] == [("primary", "main")] * 2 + [("primary", "fast")] * 2
+    # Used again within 45 seconds: skipped, so the caller falls back to rules.
+    assert llm.complete_json("x", purpose="thesis") is None
