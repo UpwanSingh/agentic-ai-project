@@ -20,6 +20,8 @@ LLM_BASE_URL = os.getenv("LLM_BASE_URL", _default_base).rstrip("/")
 # Stronger model for reasoning-heavy steps (thesis), cheaper one for classification.
 LLM_MODEL = os.getenv("LLM_MODEL", "openai" if KEYLESS else "openai/gpt-oss-120b")
 LLM_MODEL_FAST = os.getenv("LLM_MODEL_FAST", "openai" if KEYLESS else "openai/gpt-oss-20b")
+# Tried in order after the main and fast models when those are busy or out of quota.
+LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()]
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "45"))
 # Sent only when set; gpt-oss models spend fewer tokens thinking at "low".
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "" if KEYLESS else "low").strip()

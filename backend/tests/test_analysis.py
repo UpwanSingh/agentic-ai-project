@@ -133,5 +133,30 @@ def test_llm_falls_back_to_fast_model_when_busy(monkeypatch):
         return httpx.Response(200, request=request, json={"choices": [{"message": {"content": '{"summary": "ok"}'}}]})
 
     monkeypatch.setattr(llm.httpx, "post", fake_post)
+    monkeypatch.setattr(llm, "RETRY_DELAY", 0)
     assert llm.complete_json("x", purpose="thesis") == {"summary": "ok"}
-    assert calls == ["main", "fast"]
+    assert calls == ["main", "main", "fast"]  # one retry on the main model, then the fast one
+
+
+def test_llm_uses_extra_fallback_models(monkeypatch):
+    import httpx
+    from app import config, llm
+
+    monkeypatch.setattr(config, "LLM_DISABLED", False)
+    monkeypatch.setattr(config, "LLM_PURPOSES", {"news"})
+    monkeypatch.setattr(config, "LLM_MIN_INTERVAL", 0)
+    monkeypatch.setattr(config, "LLM_MODEL_FAST", "fast")
+    monkeypatch.setattr(config, "LLM_FALLBACK_MODELS", ["spare"])
+    monkeypatch.setattr(llm, "RETRY_DELAY", 0)
+    calls = []
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(json["model"])
+        request = httpx.Request("POST", url)
+        if json["model"] != "spare":
+            return httpx.Response(503, request=request)
+        return httpx.Response(200, request=request, json={"choices": [{"message": {"content": '{"items": []}'}}]})
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    assert llm.complete_json("x", purpose="news", fast=True) == {"items": []}
+    assert calls == ["fast", "fast", "spare"]

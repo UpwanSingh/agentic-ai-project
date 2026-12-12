@@ -20,6 +20,8 @@ _last_call = float("-inf")  # no call made yet; monotonic time can start near ze
 
 # Rate limited, provider overloaded or temporarily unavailable.
 RETRY_WITH_FALLBACK = {429, 500, 502, 503, 504}
+ATTEMPTS_PER_MODEL = 2
+RETRY_DELAY = 1.5  # seconds, multiplied by the attempt number
 
 GUARDRAILS = (
     "You are part of an equity research tool that supports, but never replaces, a human analyst. "
@@ -75,26 +77,32 @@ def complete_json(prompt: str, *, purpose: str, fast: bool = False, max_tokens: 
     if config.LLM_REASONING_EFFORT:
         body["reasoning_effort"] = config.LLM_REASONING_EFFORT
     headers = {"Authorization": f"Bearer {config.LLM_API_KEY}"} if config.LLM_API_KEY else {}
-    # If the main model is busy or out of quota, the fast model answers instead.
-    models = [config.LLM_MODEL_FAST] if fast else list(dict.fromkeys([config.LLM_MODEL, config.LLM_MODEL_FAST]))
+    # Each model gets a quick retry for brief spikes; if it stays busy or out of quota, the next model answers.
+    chain = [config.LLM_MODEL_FAST] if fast else [config.LLM_MODEL, config.LLM_MODEL_FAST]
+    models = list(dict.fromkeys(chain + config.LLM_FALLBACK_MODELS))
     for i, model in enumerate(models):
-        try:
-            resp = httpx.post(
-                f"{config.LLM_BASE_URL}/chat/completions",
-                headers=headers,
-                json={**body, "model": model},
-                timeout=config.LLM_TIMEOUT,
-            )
-            if resp.status_code in RETRY_WITH_FALLBACK and i + 1 < len(models):
-                log.info("%s returned %s; falling back to %s", model, resp.status_code, models[i + 1])
-                continue
-            resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            start, end = content.find("{"), content.rfind("}")
-            return json.loads(content[start : end + 1])
-        except Exception as exc:
-            log.warning("LLM call to %s failed: %s", model, exc)
-            return None
+        for attempt in range(ATTEMPTS_PER_MODEL):
+            try:
+                resp = httpx.post(
+                    f"{config.LLM_BASE_URL}/chat/completions",
+                    headers=headers,
+                    json={**body, "model": model},
+                    timeout=config.LLM_TIMEOUT,
+                )
+                if resp.status_code in RETRY_WITH_FALLBACK:
+                    if attempt + 1 < ATTEMPTS_PER_MODEL:
+                        time.sleep(RETRY_DELAY * (attempt + 1))
+                        continue
+                    if i + 1 < len(models):
+                        log.info("%s returned %s; falling back to %s", model, resp.status_code, models[i + 1])
+                        break
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"]
+                start, end = content.find("{"), content.rfind("}")
+                return json.loads(content[start : end + 1])
+            except Exception as exc:
+                log.warning("LLM call to %s failed: %s", model, exc)
+                return None
     return None
 
 
