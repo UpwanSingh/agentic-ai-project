@@ -36,13 +36,15 @@ Every agent step and human decision goes into an audit log shown in the UI.
 |---|---|---|
 | Statements, prices, company profile | Yahoo Finance via `yfinance` | No |
 | News | Google News RSS and Yahoo Finance news | No |
-| Language model | Pollinations anonymous tier by default; Groq free tier if you add a key | No (Groq: free key) |
+| Language model | Gemini free tier (`gemini-3.5-flash`, `gemini-flash-lite-latest`) on the live site; Pollinations' keyless tier if no key is set | Free Gemini key |
 | Hosting | Vercel Hobby (dashboard and API) | Free account |
 | Database | Neon Postgres free plan, through the Vercel Marketplace | No (provisioned by Vercel) |
 
-Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news and
-thesis agents call the model; the others use built-in rules. With `LLM_API_KEY` set (Groq), every agent uses the
-model. If the model is unavailable, every agent falls back to its rules, so a run always completes.
+With `LLM_API_KEY` set, every agent uses the model: the main model writes the financial, risk and thesis text and the
+fast model classifies headline tone. If the main model is busy or out of quota (429 or 5xx), the fast model answers
+instead. Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news
+and thesis agents call it. If no model answers, every agent falls back to its rules, so a run always completes.
+See `backend/.env.example` for Gemini and Groq settings.
 
 ## Run locally
 
@@ -83,7 +85,7 @@ First-time setup with the Vercel CLI:
 ```bash
 vercel link --yes --project researchdesk
 vercel install neon --name researchdesk-db --billing-plan free_v3 -e production -e preview -e development
-vercel env add LLM_API_KEY production   # optional Groq key
+vercel env add LLM_API_KEY production --sensitive   # optional; plus LLM_BASE_URL, LLM_MODEL, LLM_MODEL_FAST
 vercel deploy --prod
 ```
 

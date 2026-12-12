@@ -112,3 +112,26 @@ def test_structural_break_is_flagged_and_skips_cagr():
     assert "revenue_cagr_3y" not in {f["key"] for f in result["facts"]}
     assert any(r["category"] == "Data" for r in risk.build_register(result, {"tone": {}}))
     assert fmt_value(-1.284e10, "currency", "INR") == "-₹1,284 cr"
+
+
+def test_llm_falls_back_to_fast_model_when_busy(monkeypatch):
+    import httpx
+    from app import config, llm
+
+    monkeypatch.setattr(config, "LLM_DISABLED", False)
+    monkeypatch.setattr(config, "LLM_PURPOSES", {"thesis"})
+    monkeypatch.setattr(config, "LLM_MIN_INTERVAL", 0)
+    monkeypatch.setattr(config, "LLM_MODEL", "main")
+    monkeypatch.setattr(config, "LLM_MODEL_FAST", "fast")
+    calls = []
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(json["model"])
+        request = httpx.Request("POST", url)
+        if json["model"] == "main":
+            return httpx.Response(503, request=request)
+        return httpx.Response(200, request=request, json={"choices": [{"message": {"content": '{"summary": "ok"}'}}]})
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    assert llm.complete_json("x", purpose="thesis") == {"summary": "ok"}
+    assert calls == ["main", "fast"]

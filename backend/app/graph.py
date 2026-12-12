@@ -21,7 +21,7 @@ from app.analysis import review as review_rules
 from app.analysis import risk as risk_rules
 from app.analysis import sentiment, thesis
 from app.config import DATA_DIR
-from app.report import render_markdown
+from app.report import fmt_value, render_markdown
 from app.sources import market, news as news_source
 
 TIMEFRAME_DAYS = {"1 month": 30, "3 months": 90, "6 months": 180, "1 year": 365}
@@ -62,8 +62,10 @@ def _known_ids(state: ResearchState) -> set[str]:
 
 
 def _facts_for_prompt(financial: dict) -> str:
+    # Formatted values (9.6%, ₹1,057,219 cr) so the model quotes them as readers expect.
+    cur = financial.get("currency")
     return "\n".join(
-        f"{f['id']}: {f['label']} = {f['value']} ({f['unit']}, {f['period']})" for f in financial.get("facts", [])
+        f"{f['id']}: {f['label']} = {fmt_value(f['value'], f['unit'], cur)} ({f['period']})" for f in financial.get("facts", [])
     )
 
 
@@ -193,7 +195,8 @@ def risk_agent(state: ResearchState) -> ResearchState:
     challenges, summary = [], None
     reply = llm.complete_json(
         "You are the risk reviewer. Given the facts, the news summary and the rule-based risk register, write a 2-3 sentence "
-        "risk summary and up to 3 challenges to assumptions an optimistic reader might make. Cite fact, news or risk IDs.\n"
+        "risk summary and up to 3 challenges to assumptions an optimistic reader might make. Cite fact, news or risk IDs "
+        "in square brackets, for example [F3] or [F3, N2].\n"
         f"Facts:\n{_facts_for_prompt(financial)}\n"
         f"News summary: {llm.untrusted(news.get('summary', ''))}\n"
         f"Risk register: {json.dumps([{k: r[k] for k in ('id', 'severity', 'title', 'detail')} for r in items])}\n"
