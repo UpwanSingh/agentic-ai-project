@@ -4,7 +4,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app import config, llm, store
 from app.graph import TIMEFRAME_DAYS, build_graph
+from app.sources import market
 from app.sources.market import normalise_ticker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -33,11 +34,18 @@ class NewRun(BaseModel):
     timeframe: Literal["1 month", "3 months", "6 months", "1 year"] = "3 months"
 
 
+class Flag(BaseModel):
+    id: str = Field(pattern=r"^[FNR]\d{1,3}$")
+    note: str = Field(default="", max_length=300)
+
+
 class Review(BaseModel):
     decision: Literal["approve", "rerun", "reject"]
     note: str = Field(default="", max_length=1000)
     agents: list[Literal["financial", "news"]] = []
     news_query: str | None = Field(default=None, max_length=120)
+    excluded_news: list[str] = Field(default=[], max_length=50)
+    flags: list[Flag] = Field(default=[], max_length=50)
 
 
 def _cfg(run_id: str) -> dict:
@@ -55,7 +63,11 @@ def _advance(run_id: str, payload):
                 status = "awaiting_review"
             else:
                 status = snap.values.get("outcome", "completed")
-            store.update_run(run_id, status=status, error=None)
+            outcome = {}
+            if thesis := snap.values.get("thesis"):
+                outcome = {"bull": thesis["balance"]["bull"], "bear": thesis["balance"]["bear"],
+                           "conflicts": len(thesis["conflicts"])}
+            store.update_run(run_id, status=status, error=None, **outcome)
         except Exception as exc:
             log.exception("run %s failed", run_id)
             store.log_event(run_id, "orchestrator", "error", str(exc))
@@ -65,6 +77,11 @@ def _advance(run_id: str, payload):
 @app.get("/api/health")
 def health():
     return {"ok": True, "llm": llm.mode()}
+
+
+@app.get("/api/search")
+def search(q: str = Query(min_length=2, max_length=40)):
+    return market.search_listings(q)
 
 
 @app.get("/api/runs")

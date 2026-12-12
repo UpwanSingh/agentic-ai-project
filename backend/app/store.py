@@ -49,9 +49,21 @@ def connect():
         conn.close()
 
 
+# Columns added after the first release; applied to existing databases on start.
+MIGRATIONS = {
+    "bull": "integer",
+    "bear": "integer",
+    "conflicts": "integer",
+}
+
+
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        existing = {row["name"] for row in c.execute("pragma table_info(runs)")}
+        for column, kind in MIGRATIONS.items():
+            if column not in existing:
+                c.execute(f"alter table runs add column {column} {kind}")
 
 
 def create_run(run_id: str, ticker: str, objective: str, timeframe: str, llm_mode: str):

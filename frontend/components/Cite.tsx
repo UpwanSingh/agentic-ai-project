@@ -1,8 +1,59 @@
 "use client";
 
-import { Fragment } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from "react";
+import type { RunDetail } from "@/lib/api";
+import { formatDate, formatDateTime, formatValue } from "@/lib/format";
 
 const TARGET: Record<string, string> = { F: "fact", N: "news", R: "risk" };
+
+export interface Evidence {
+  kind: "Figure" | "Headline" | "Risk";
+  title: string;
+  value?: string;
+  lines: string[];
+  url?: string;
+  note?: string;
+}
+
+const EvidenceContext = createContext<Map<string, Evidence>>(new Map());
+
+/** Builds a lookup of every citable item in a run, used by citation previews. */
+export function buildEvidence(detail: RunDetail): Map<string, Evidence> {
+  const map = new Map<string, Evidence>();
+  const flags = new Map(detail.reviews.flatMap((r) => r.flags ?? []).map((f) => [f.id, f.note]));
+  const cur = detail.financial?.currency;
+  for (const f of detail.financial?.facts ?? []) {
+    map.set(f.id, {
+      kind: "Figure",
+      title: f.label,
+      value: formatValue(f.value, f.unit, cur),
+      lines: [
+        [f.period, f.basis === "reported" ? "as reported" : "computed by ResearchDesk"].filter(Boolean).join(", "),
+        ...(f.formula ? [`Formula: ${f.formula}`] : []),
+        `${f.source}, retrieved ${formatDateTime(f.retrieved_at)}`,
+      ],
+      url: f.url,
+      note: flags.has(f.id) ? `You flagged this as unreliable${flags.get(f.id) ? `: ${flags.get(f.id)}` : ""}` : undefined,
+    });
+  }
+  for (const n of detail.news?.items ?? []) {
+    map.set(n.id, {
+      kind: "Headline",
+      title: n.title,
+      lines: [[n.publisher, formatDate(n.published)].filter(Boolean).join(", "), `Tone: ${n.sentiment}`],
+      url: n.url,
+      note: n.excluded ? "You excluded this headline from the analysis" : undefined,
+    });
+  }
+  for (const r of detail.risk?.items ?? []) {
+    map.set(r.id, { kind: "Risk", title: r.title, value: `${r.severity} severity`, lines: [r.detail] });
+  }
+  return map;
+}
+
+export function EvidenceProvider({ value, children }: { value: Map<string, Evidence>; children: React.ReactNode }) {
+  return <EvidenceContext.Provider value={value}>{children}</EvidenceContext.Provider>;
+}
 
 export function jumpTo(id: string) {
   const el = document.getElementById(`${TARGET[id[0]] ?? "fact"}-${id}`);
@@ -15,15 +66,67 @@ export function jumpTo(id: string) {
 }
 
 export function Cite({ id }: { id: string }) {
+  const evidence = useContext(EvidenceContext).get(id);
+  const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const popId = `cite-${id}`;
+
+  const show = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const rect = anchor.current?.getBoundingClientRect();
+      setAlignRight(Boolean(rect && rect.left + 300 > window.innerWidth - 16));
+      setOpen(true);
+    }, 120);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOpen(false), 150);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   return (
-    <button
-      type="button"
-      onClick={() => jumpTo(id)}
-      className="mx-0.5 inline-flex translate-y-[-1px] items-center rounded-[4px] bg-neel-wash px-1.5 font-sans text-xs leading-5 font-medium text-neel hover:bg-neel hover:text-white"
-      aria-label={`Show source ${id}`}
-    >
-      {id}
-    </button>
+    <span ref={anchor} className="relative inline-block" onMouseEnter={show} onMouseLeave={hide}>
+      <button
+        type="button"
+        onClick={() => jumpTo(id)}
+        onFocus={show}
+        onBlur={hide}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+        aria-describedby={open ? popId : undefined}
+        className={`mx-0.5 inline-flex translate-y-[-1px] items-center rounded-[4px] px-1.5 font-sans text-xs leading-5 font-medium hover:bg-neel hover:text-white ${
+          evidence?.note ? "bg-caution-wash text-caution" : "bg-neel-wash text-neel"
+        }`}
+        aria-label={`${id}${evidence ? `: ${evidence.title}` : ""}. Show in context`}
+      >
+        {id}
+      </button>
+      {open && evidence && (
+        <span
+          id={popId}
+          role="tooltip"
+          className={`absolute top-full z-30 mt-1.5 block w-[18.5rem] rounded-[10px] border border-rule bg-sheet p-3.5 text-left font-sans text-sm leading-snug font-normal text-ink shadow-[0_10px_30px_-14px_rgb(27_37_48/0.35)] ${
+            alignRight ? "right-0" : "left-0"
+          }`}
+        >
+          <span className="block text-xs text-graphite">{evidence.kind} {id}</span>
+          <span className="mt-0.5 block font-medium">{evidence.title}</span>
+          {evidence.value && <span className="mt-1 block text-lg font-semibold">{evidence.value}</span>}
+          {evidence.lines.map((l) => (
+            <span key={l} className="mt-1 block text-xs text-graphite">{l}</span>
+          ))}
+          {evidence.note && <span className="mt-2 block rounded bg-caution-wash px-2 py-1 text-xs text-caution">{evidence.note}</span>}
+          <span className="mt-2.5 flex gap-4 text-xs font-medium">
+            <button type="button" className="text-neel hover:underline" onClick={() => jumpTo(id)}>Show in context</button>
+            {evidence.url && (
+              <a href={evidence.url} target="_blank" rel="noreferrer" className="text-neel hover:underline">Open source</a>
+            )}
+          </span>
+        </span>
+      )}
+    </span>
   );
 }
 

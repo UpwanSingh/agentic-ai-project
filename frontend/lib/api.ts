@@ -15,6 +15,16 @@ export interface RunRow {
   error: string | null;
   created_at: string;
   updated_at: string;
+  bull: number | null;
+  bear: number | null;
+  conflicts: number | null;
+}
+
+export interface Listing {
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  sector: string | null;
 }
 
 export interface ActivityEvent {
@@ -49,6 +59,7 @@ export interface NewsItem {
   via: string;
   sentiment: "positive" | "negative" | "neutral";
   scored_by: "model" | "lexicon";
+  excluded?: boolean;
 }
 
 export interface RiskItem {
@@ -73,11 +84,27 @@ export interface Conflict {
   b: { agent: AgentName; claim: string; evidence: string[] };
 }
 
+export interface Flag {
+  id: string;
+  note: string;
+}
+
 export interface Review {
   decision: "approve" | "rerun" | "reject";
   note: string;
   agents: string[];
+  flags?: Flag[];
+  excluded_news?: string[];
   at: string;
+}
+
+export interface ReviewPayload {
+  decision: Review["decision"];
+  note: string;
+  agents?: string[];
+  news_query?: string;
+  excluded_news?: string[];
+  flags?: Flag[];
 }
 
 export interface RunDetail {
@@ -90,7 +117,15 @@ export interface RunDetail {
     summary: string;
     currency: string | null;
     series: { date: string; close: number }[];
-    years: { label: string; revenue: number | null; net_income: number | null; operating_margin: number | null }[];
+    years: {
+      label: string;
+      revenue: number | null;
+      net_income: number | null;
+      operating_margin: number | null;
+      net_margin: number | null;
+      free_cash_flow: number | null;
+    }[];
+    lender?: boolean;
   } | null;
   news: {
     items: NewsItem[];
@@ -99,6 +134,7 @@ export interface RunDetail {
     themes: string[];
     query: string;
     days: number;
+    excluded?: string[];
   } | null;
   risk: { items: RiskItem[]; summary: string; challenges: { text: string; evidence: string[] }[] } | null;
   thesis: {
@@ -133,10 +169,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ ok: boolean; llm: string }>("/api/health"),
   listRuns: () => request<RunRow[]>("/api/runs"),
+  search: (q: string, signal?: AbortSignal) => request<Listing[]>(`/api/search?q=${encodeURIComponent(q)}`, { signal }),
   getRun: (id: string) => request<RunDetail>(`/api/runs/${id}`),
   createRun: (body: { ticker: string; objective: string; timeframe: Timeframe }) =>
     request<{ id: string }>("/api/runs", { method: "POST", body: JSON.stringify(body) }),
-  review: (id: string, body: { decision: Review["decision"]; note: string; agents?: string[]; news_query?: string }) =>
+  review: (id: string, body: ReviewPayload) =>
     request<{ ok: boolean }>(`/api/runs/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
   approve: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/approve`, { method: "POST" }),
   reportUrl: (id: string) => `${BASE}/api/runs/${id}/report.md`,
