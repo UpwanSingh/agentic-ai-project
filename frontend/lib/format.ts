@@ -30,11 +30,11 @@ export function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
-export function formatDate(iso: string | null | undefined): string {
+export function formatDate(iso: string | null | undefined, withYear = false): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) });
 }
 
 export function formatDateTime(iso: string): string {
@@ -56,6 +56,7 @@ export const AGENT_LABEL: Record<AgentName, string> = {
 };
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
+  queued: "Starting",
   running: "Agents working",
   awaiting_review: "Waiting for your review",
   completed: "Report ready to approve",

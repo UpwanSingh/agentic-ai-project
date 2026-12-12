@@ -1,6 +1,7 @@
 import logging
 import threading
 import uuid
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
@@ -24,8 +25,35 @@ graph = build_graph()
 executor = ThreadPoolExecutor(max_workers=4)
 _run_locks: dict[str, threading.Lock] = {}
 
+# On Vercel a function may be stopped after its time limit; a run still "running" past
+# this age was cut off and is reported as failed rather than spinning forever.
+STALE_AFTER = timedelta(minutes=6)
+
+
+class ApiPrefix:
+    """Accept requests whether or not the platform's router strips the /api prefix."""
+
+    def __init__(self, app):
+        self.app = app
+        self.api_only = config.SERVERLESS and not config.STATIC_DIR.exists()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and self.api_only and not scope["path"].startswith("/api"):
+            scope = {**scope, "path": "/api" + scope["path"], "raw_path": b"/api" + scope.get("raw_path", b"")}
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="ResearchDesk AI")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(ApiPrefix)
+
+
+def _dispatch(run_id: str, payload):
+    """Containers run the graph in a background thread; serverless runs it inside the request."""
+    if config.SERVERLESS:
+        _advance(run_id, payload)
+    else:
+        executor.submit(_advance, run_id, payload)
 
 
 class NewRun(BaseModel):
@@ -46,6 +74,10 @@ class Review(BaseModel):
     news_query: str | None = Field(default=None, max_length=120)
     excluded_news: list[str] = Field(default=[], max_length=50)
     flags: list[Flag] = Field(default=[], max_length=50)
+
+
+def _age(iso: str) -> timedelta:
+    return datetime.now(timezone.utc) - datetime.fromisoformat(iso)
 
 
 def _cfg(run_id: str) -> dict:
@@ -98,9 +130,26 @@ def create_run(body: NewRun):
     run_id = uuid.uuid4().hex[:10]
     request = {"ticker": ticker, "objective": body.objective.strip() or NewRun.model_fields["objective"].default,
                "timeframe": body.timeframe}
-    store.create_run(run_id, ticker, request["objective"], body.timeframe, llm.mode())
-    executor.submit(_advance, run_id, {"request": request})
+    if config.SERVERLESS:
+        # The run page starts it through /advance, so this request returns at once.
+        store.create_run(run_id, ticker, request["objective"], body.timeframe, llm.mode(), status="queued")
+    else:
+        store.create_run(run_id, ticker, request["objective"], body.timeframe, llm.mode())
+        executor.submit(_advance, run_id, {"request": request})
     return {"id": run_id}
+
+
+@app.post("/api/runs/{run_id}/advance")
+def advance_run(run_id: str):
+    """Start a queued run. Blocks until the agents pause for review (serverless only)."""
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "No research run with that ID.")
+    if not store.claim_run(run_id, "queued", "running"):
+        return {"ok": False, "status": run["status"]}
+    request = {"ticker": run["ticker"], "objective": run["objective"], "timeframe": run["timeframe"]}
+    _advance(run_id, {"request": request})
+    return {"ok": True}
 
 
 @app.get("/api/runs/{run_id}")
@@ -108,6 +157,11 @@ def get_run(run_id: str):
     run = store.get_run(run_id)
     if not run:
         raise HTTPException(404, "No research run with that ID.")
+    if config.SERVERLESS and run["status"] == "running" and _age(run["updated_at"]) > STALE_AFTER:
+        message = "The run took longer than the hosting time limit and was stopped. Try again."
+        store.log_event(run_id, "orchestrator", "error", message)
+        store.update_run(run_id, status="failed", error=message)
+        run = store.get_run(run_id)
     values = graph.get_state(_cfg(run_id)).values or {}
     report = values.get("report") or {}
     return {
@@ -130,10 +184,9 @@ def review_run(run_id: str, body: Review):
     run = store.get_run(run_id)
     if not run:
         raise HTTPException(404, "No research run with that ID.")
-    if run["status"] != "awaiting_review":
+    if not store.claim_run(run_id, "awaiting_review", "running"):
         raise HTTPException(409, f"This run is {run['status'].replace('_', ' ')}, so there is nothing to review.")
-    store.update_run(run_id, status="running")
-    executor.submit(_advance, run_id, Command(resume=body.model_dump()))
+    _dispatch(run_id, Command(resume=body.model_dump()))
     return {"ok": True}
 
 

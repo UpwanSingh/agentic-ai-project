@@ -80,9 +80,9 @@ function PriceChart({ series, currency }: { series: { date: string; close: numbe
       <div className="flex flex-wrap items-baseline gap-x-3 text-sm" aria-live="polite">
         <span className="text-lg font-semibold">{formatValue(point.close, "price", currency)}</span>
         <span className={change >= 0 ? "text-gain" : "text-loss"}>
-          {change >= 0 ? "+" : ""}{(change * 100).toFixed(1)}% since {formatDate(series[0].date)}
+          {change >= 0 ? "+" : ""}{(change * 100).toFixed(1)}% since {formatDate(series[0].date, true)}
         </span>
-        <span className="text-graphite">{formatDate(point.date)}</span>
+        <span className="text-graphite">{formatDate(point.date, true)}</span>
       </div>
       <svg
         viewBox={`0 0 ${w} ${h}`}

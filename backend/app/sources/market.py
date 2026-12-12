@@ -12,9 +12,14 @@ from typing import Any
 
 import yfinance as yf
 
-from app.config import DATA_CACHE_SECONDS
+from app.config import DATA_CACHE_SECONDS, DATA_DIR, SERVERLESS
 
 log = logging.getLogger(__name__)
+
+if SERVERLESS:
+    # yfinance keeps small caches in the home directory, which is read-only on Vercel.
+    (DATA_DIR / "yfinance").mkdir(parents=True, exist_ok=True)
+    yf.set_tz_cache_location(str(DATA_DIR / "yfinance"))
 
 _cache: dict[tuple[str, str], tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
