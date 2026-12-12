@@ -141,13 +141,13 @@ export function Cites({ ids }: { ids: string[] }) {
   );
 }
 
-/** Renders model or rule text, turning [F3] or [F3, N2] references into citation buttons. */
+/** Renders model or rule text, turning [F3], [F3, N2] or (F3) references into citation buttons. */
 export function CitedText({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:[FNR]\d+(?:,\s*)?)+\])/g);
+  const parts = text.split(/([[(](?:[FNR]\d+(?:,\s*)?)+[\])])/g);
   return (
     <>
       {parts.map((part, i) => {
-        const match = part.match(/^\[((?:[FNR]\d+(?:,\s*)?)+)\]$/);
+        const match = part.match(/^[[(]((?:[FNR]\d+(?:,\s*)?)+)[\])]$/);
         if (!match) return <Fragment key={i}>{part}</Fragment>;
         return <Cites key={i} ids={match[1].split(/,\s*/)} />;
       })}
