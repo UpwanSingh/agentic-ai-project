@@ -42,7 +42,9 @@ Every agent step and human decision goes into an audit log shown in the UI.
 
 With `LLM_API_KEY` set, every agent uses the model: the main model writes the financial, risk and thesis text and the
 fast model classifies headline tone. If a model is busy or out of quota (429 or 5xx) it is retried once, then the
-next model in line answers: main, fast, then any in `LLM_FALLBACK_MODELS`. Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news
+next model in line answers: main, fast, then any in `LLM_FALLBACK_MODELS`. Calls that take longer than 25 seconds
+count as busy. If every configured model fails, Pollinations' keyless tier is tried once as a backup from a
+different provider (at most one reply per 45 seconds). Without a key the app uses Pollinations, which allows one reply every 45 seconds per IP, so only the news
 and thesis agents call it. If no model answers, every agent falls back to its rules, so a run always completes.
 See `backend/.env.example` for Gemini and Groq settings.
 

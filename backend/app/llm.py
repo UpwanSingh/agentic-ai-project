@@ -21,6 +21,7 @@ _last_call = float("-inf")  # no call made yet; monotonic time can start near ze
 # Rate limited, provider overloaded or temporarily unavailable.
 RETRY_WITH_FALLBACK = {429, 500, 502, 503, 504}
 ATTEMPTS_PER_MODEL = 2
+BACKUP_INTERVAL = 46  # seconds; the keyless backup allows one reply per 45 seconds per IP
 RETRY_DELAY = 1.5  # seconds, multiplied by the attempt number
 
 GUARDRAILS = (
@@ -77,33 +78,60 @@ def complete_json(prompt: str, *, purpose: str, fast: bool = False, max_tokens: 
     if config.LLM_REASONING_EFFORT:
         body["reasoning_effort"] = config.LLM_REASONING_EFFORT
     headers = {"Authorization": f"Bearer {config.LLM_API_KEY}"} if config.LLM_API_KEY else {}
-    # Each model gets a quick retry for brief spikes; if it stays busy or out of quota, the next model answers.
+    # Each model gets a quick retry for brief spikes; if it stays busy, times out or fails, the next model answers.
     chain = [config.LLM_MODEL_FAST] if fast else [config.LLM_MODEL, config.LLM_MODEL_FAST]
-    models = list(dict.fromkeys(chain + config.LLM_FALLBACK_MODELS))
-    for i, model in enumerate(models):
+    for model in dict.fromkeys(chain + config.LLM_FALLBACK_MODELS):
         for attempt in range(ATTEMPTS_PER_MODEL):
-            try:
-                resp = httpx.post(
-                    f"{config.LLM_BASE_URL}/chat/completions",
-                    headers=headers,
-                    json={**body, "model": model},
-                    timeout=config.LLM_TIMEOUT,
-                )
-                if resp.status_code in RETRY_WITH_FALLBACK:
-                    if attempt + 1 < ATTEMPTS_PER_MODEL:
-                        time.sleep(RETRY_DELAY * (attempt + 1))
-                        continue
-                    if i + 1 < len(models):
-                        log.info("%s returned %s; falling back to %s", model, resp.status_code, models[i + 1])
-                        break
-                resp.raise_for_status()
-                content = resp.json()["choices"][0]["message"]["content"]
-                start, end = content.find("{"), content.rfind("}")
-                return json.loads(content[start : end + 1])
-            except Exception as exc:
-                log.warning("LLM call to %s failed: %s", model, exc)
-                return None
-    return None
+            outcome, result = _call(config.LLM_BASE_URL, headers, {**body, "model": model})
+            if outcome == "ok":
+                return result
+            if outcome == "busy" and attempt + 1 < ATTEMPTS_PER_MODEL:
+                time.sleep(RETRY_DELAY * (attempt + 1))
+                continue
+            break
+    return _backup(body)
+
+
+def _call(base_url: str, headers: dict, body: dict) -> tuple[str, dict | None]:
+    """One request. Returns ("ok", json), ("busy", None) for overload or timeouts, or ("failed", None)."""
+    try:
+        resp = httpx.post(f"{base_url}/chat/completions", headers=headers, json=body, timeout=config.LLM_TIMEOUT)
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        log.info("%s unavailable: %s", body["model"], exc)
+        return "busy", None
+    if resp.status_code in RETRY_WITH_FALLBACK:
+        log.info("%s returned %s", body["model"], resp.status_code)
+        return "busy", None
+    try:
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"]
+        start, end = content.find("{"), content.rfind("}")
+        return "ok", json.loads(content[start : end + 1])
+    except Exception as exc:
+        log.warning("LLM call to %s failed: %s", body["model"], exc)
+        return "failed", None
+
+
+_backup_gate = threading.Lock()
+_backup_last = float("-inf")
+
+
+def _backup(body: dict) -> dict | None:
+    """Last resort when every configured model fails: a different provider (Pollinations' keyless tier).
+
+    It allows one reply per 45 seconds per IP, so it is skipped when used too recently."""
+    global _backup_last
+    if not config.LLM_BACKUP_BASE_URL:
+        return None
+    with _backup_gate:
+        if time.monotonic() - _backup_last < BACKUP_INTERVAL:
+            log.info("all models busy and the backup provider was used recently; falling back to rules")
+            return None
+        _backup_last = time.monotonic()
+    log.info("all models busy; trying the backup provider")
+    backup_body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+    outcome, result = _call(config.LLM_BACKUP_BASE_URL, {}, {**backup_body, "model": config.LLM_BACKUP_MODEL})
+    return result if outcome == "ok" else None
 
 
 def untrusted(text: str) -> str:
