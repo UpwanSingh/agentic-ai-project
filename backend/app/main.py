@@ -7,13 +7,14 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from app import config, llm, store
 from app.graph import TIMEFRAME_DAYS, build_graph
+from app.report_pdf import render_pdf
 from app.sources import market
 from app.sources.market import normalise_ticker
 
@@ -210,6 +211,16 @@ def report_markdown(run_id: str):
         raise HTTPException(404, "The report for this run is not ready yet.")
     name = values["company"]["ticker"].replace(".", "-")
     return PlainTextResponse(md, headers={"Content-Disposition": f'attachment; filename="{name}-research.md"'})
+
+
+@app.get("/api/runs/{run_id}/report.pdf")
+def report_pdf(run_id: str):
+    values = graph.get_state(_cfg(run_id)).values or {}
+    if not (values.get("report") or {}).get("markdown"):
+        raise HTTPException(404, "The report for this run is not ready yet.")
+    name = values["company"]["ticker"].replace(".", "-")
+    return Response(render_pdf(values), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}-research.pdf"'})
 
 
 @app.get("/api/options")

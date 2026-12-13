@@ -153,7 +153,7 @@ export function ApprovePanel({ detail, onChange }: { detail: RunDetail; onChange
         <span className="text-graphite">Read it through, then approve it to mark it final.</span>
       </p>
       <div className="flex gap-3">
-        <a href={api.reportUrl(detail.run.id)} className={secondary}>Download report</a>
+        <a href={api.reportPdfUrl(detail.run.id)} download className={secondary}>Download PDF</a>
         <button type="button" onClick={approve} disabled={busy} className={primary}>Approve report</button>
       </div>
       {error && <p role="alert" className="w-full text-sm font-medium text-loss">{error}</p>}
