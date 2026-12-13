@@ -96,7 +96,9 @@ def financial_agent(state: ResearchState) -> ResearchState:
     prices = market.fetch_prices(ticker)
     if not statements["income"]:
         raise ValueError(f"No financial statements were found for {ticker}. Check the symbol, for example TCS or INFY.")
-    result = fin.analyse(ticker, statements, prices)
+    reported, shown = statements.get("currency"), prices.get("currency")
+    fx = market.fetch_fx_rate(reported, shown) if reported and shown and reported != shown else None
+    result = fin.analyse(ticker, statements, prices, fx)
     if state["company"].get("sector") == "Financial Services":
         fin.drop_for_lenders(result)
     m = result["metrics"]
@@ -127,7 +129,13 @@ def financial_agent(state: ResearchState) -> ResearchState:
     result["summary"] = summary
     closes = prices.get("closes", [])
     result["series"] = closes[::3] + closes[-1:] if closes else []
-    _log("financial", "done", f"Computed {len(result['facts'])} figures from {len(result['years'])} annual reports",
+    converted = ""
+    if result.get("fx"):
+        converted = f"; statements filed in {reported}, converted at {result['fx']['rate']:.2f} {shown} per {reported}"
+    elif reported and shown and reported != shown:
+        converted = f"; statements filed in {reported} and no exchange rate was available, so amounts and valuation ratios are left out"
+    _log("financial", "done",
+         f"Computed {len(result['facts'])} figures from {len(result['years'])} annual reports{converted}",
          {"event": "financial_analysis_done"})
     return {"financial": result}
 

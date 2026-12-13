@@ -114,6 +114,24 @@ def test_structural_break_is_flagged_and_skips_cagr():
     assert fmt_value(-1.284e10, "currency", "INR") == "-₹1,284 cr"
 
 
+def test_statements_filed_in_dollars_are_converted_before_valuation():
+    # Infosys trades in rupees, but Yahoo carries its statements in US dollars.
+    usd = _statements(currency="USD")
+    fx = {"from": "USD", "to": "INR", "rate": 90.0, "date": "2026-12-11"}
+    result = fin.analyse("INFY.NS", usd, _prices(market_cap=3000.0 * 90), fx)
+    m, facts = result["metrics"], {f["key"]: f for f in result["facts"]}
+    assert m["revenue"] == 1200.0 * 90 and result["years"][0]["revenue"] == 1200.0 * 90
+    assert m["operating_margin"] == 0.2 and m["roe"] == 0.15  # ratios are unchanged
+    assert m["pe"] == 20.0  # same as a rupee filer, not 90 times too high
+    assert "converted from USD at 90.00 INR per USD" in facts["revenue"]["source"]
+
+    # Without an exchange rate, amounts and valuation ratios are left out instead of mislabelled.
+    result = fin.analyse("INFY.NS", usd, _prices(market_cap=3000.0 * 90), None)
+    keys = {f["key"] for f in result["facts"]}
+    assert not keys & {"revenue", "net_income", "net_debt", "free_cash_flow", "pe", "pb", "ev_to_ebitda"}
+    assert {"operating_margin", "roe", "revenue_growth"} <= keys
+
+
 def test_llm_falls_back_to_fast_model_when_busy(monkeypatch):
     import httpx
     from app import config, llm

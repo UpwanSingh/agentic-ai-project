@@ -135,6 +135,16 @@ def _statement(frame) -> dict[str, dict[str, float | None]]:
     return dict(sorted(out.items(), reverse=True))
 
 
+def _reporting_currency(t) -> str | None:
+    """The currency the statements are filed in, which can differ from the trading currency:
+    Infosys trades in rupees on the NSE but Yahoo carries its statements in US dollars."""
+    try:
+        return t.get_info().get("financialCurrency")
+    except Exception as exc:
+        log.warning("reporting currency unavailable for %s: %s", t.ticker, exc)
+        return None
+
+
 def fetch_financials(ticker: str) -> dict:
     def load():
         t = yf.Ticker(ticker)
@@ -142,11 +152,30 @@ def fetch_financials(ticker: str) -> dict:
             "income": _statement(t.income_stmt),
             "balance": _statement(t.balance_sheet),
             "cashflow": _statement(t.cashflow),
+            "currency": _reporting_currency(t),
             "retrieved_at": now_iso(),
         }
         return data
 
     return _cached("financials", ticker, load)
+
+
+def fetch_fx_rate(base: str, quote: str) -> dict | None:
+    """Latest close of the base/quote exchange rate, e.g. USD to INR, or None if unavailable."""
+    pair = f"{base}{quote}=X"
+
+    def load():
+        try:
+            hist = yf.Ticker(pair).history(period="5d")
+        except Exception as exc:
+            log.warning("exchange rate %s failed: %s", pair, exc)
+            return None
+        closes = hist["Close"].dropna() if not hist.empty else []
+        if len(closes) == 0 or not _clean(closes.iloc[-1]):
+            return None
+        return {"from": base, "to": quote, "rate": float(closes.iloc[-1]), "date": closes.index[-1].strftime("%Y-%m-%d")}
+
+    return _cached("fx", pair, load)
 
 
 def fetch_prices(ticker: str) -> dict:
