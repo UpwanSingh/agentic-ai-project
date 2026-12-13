@@ -92,7 +92,11 @@ def price_stats(closes: list[dict]) -> dict:
     }
 
 
-def analyse(ticker: str, statements: dict, prices: dict) -> dict:
+AMOUNTS = ("revenue", "operating_income", "net_income", "ebitda", "free_cash_flow", "equity", "total_debt")
+
+
+def analyse(ticker: str, statements: dict, prices: dict, fx: dict | None = None) -> dict:
+    """fx converts statements filed in another currency into the trading currency, e.g. USD to INR."""
     retrieved = statements.get("retrieved_at") or prices.get("retrieved_at")
     book = FactBook("F", retrieved)
     inc, bal, cf = statements["income"], statements["balance"], statements["cashflow"]
@@ -100,9 +104,20 @@ def analyse(ticker: str, statements: dict, prices: dict) -> dict:
     fin_url = quote_url(ticker, "financials")
     bs_url = quote_url(ticker, "balance-sheet")
     cf_url = quote_url(ticker, "cash-flow")
-    src_inc = "Yahoo Finance, annual income statement"
-    src_bs = "Yahoo Finance, annual balance sheet"
-    src_cf = "Yahoo Finance, annual cash-flow statement"
+    reported, shown = statements.get("currency"), prices.get("currency")
+    mismatch = bool(reported and shown and reported != shown)
+    rate = fx["rate"] if mismatch and fx and fx.get("rate") else None
+    note = f"; converted from {reported} at {rate:.2f} {shown} per {reported} ({fx['date']})" if rate else ""
+    src_inc = "Yahoo Finance, annual income statement" + note
+    src_bs = "Yahoo Finance, annual balance sheet" + note
+    src_cf = "Yahoo Finance, annual cash-flow statement" + note
+
+    def money(value: float | None) -> float | None:
+        # Ratios within one statement hold in any currency; amounts are shown in the trading
+        # currency, and are left out rather than mislabelled when no exchange rate is available.
+        if value is None or not mismatch:
+            return value
+        return value * rate if rate else None
 
     years = []
     for p in periods[:4]:
@@ -171,6 +186,17 @@ def analyse(ticker: str, statements: dict, prices: dict) -> dict:
     m["fcf_margin"] = safe_div(y0["free_cash_flow"], y0["revenue"])
     m["negative_fcf_years"] = sum(1 for y in years[:3] if y["free_cash_flow"] is not None and y["free_cash_flow"] < 0)
 
+    # Everything above is a ratio or a sign; from here on amounts meet the market price,
+    # so they must be in the trading currency.
+    for y in years:
+        for key in AMOUNTS:
+            y[key] = money(y[key])
+    for key in ("revenue", "net_income", "net_debt", "free_cash_flow"):
+        m[key] = money(m[key])
+    net_debt = m["net_debt"]
+    m["reported_currency"] = reported
+    m["fx_rate"] = rate
+
     mcap = prices.get("market_cap")
     m["market_cap"] = mcap
     m["pe"] = safe_div(mcap, y0["net_income"]) if (y0["net_income"] or 0) > 0 else None
@@ -228,7 +254,8 @@ def analyse(ticker: str, statements: dict, prices: dict) -> dict:
         formula="last close / 52-week high - 1")
     add("max_drawdown", "Largest fall from a peak, 1 year", price.get("max_drawdown"), "pct", period=as_of, source=px_src, url=px_url)
 
-    return {"facts": book.facts, "metrics": m, "years": years, "price": price, "currency": prices.get("currency")}
+    return {"facts": book.facts, "metrics": m, "years": years, "price": price, "currency": shown,
+            "fx": {**fx, "rate": rate} if rate else None}
 
 
 # Debt is a bank's raw material and it has no meaningful current ratio or free cash flow,
