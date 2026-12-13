@@ -179,4 +179,5 @@ export const api = {
   // Serverless hosting starts queued runs from the browser; the request stays open while agents work.
   advance: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/advance`, { method: "POST" }),
   reportUrl: (id: string) => `${BASE}/api/runs/${id}/report.md`,
+  reportPdfUrl: (id: string) => `${BASE}/api/runs/${id}/report.pdf`,
 };

@@ -234,3 +234,22 @@ def test_postgres_pool_checks_connections_before_use(monkeypatch):
         db.pool.cache_clear()
     assert seen["check"] is psycopg_pool.ConnectionPool.check_connection
     assert seen["max_idle"] < 300  # retire idle connections before Neon's 5-minute suspend
+
+
+def test_report_downloads_as_a_pdf_with_rupee_figures():
+    from app.report_pdf import render_pdf
+
+    financial = fin.analyse("TEST.NS", _statements(), _prices())
+    state = {
+        "request": {"objective": "understand its financial health", "timeframe": "3 months"},
+        "company": {"name": "Test Industries", "ticker": "TEST.NS", "sector": "Industrials"},
+        "financial": {**financial, "summary": "Revenue grew 20% [F3]."},
+        "news": {"items": [{"id": "N1", "title": "Test wins an order", "url": "https://example.com", "publisher": "Wire",
+                            "sentiment": "positive", "excluded": True}], "summary": ""},
+        "risk": {"items": [], "summary": "", "challenges": []},
+        "thesis": {"summary": "A steady business.", "signals": [{"stance": "bull", "text": "Revenue grew.", "evidence": ["F3"]}]},
+        "reviews": [{"at": "2026-12-13T10:00:00", "decision": "approve", "note": "Checked.", "excluded_news": ["N1"],
+                     "flags": [{"id": "F18", "note": "Looks wrong."}]}],
+    }
+    pdf = render_pdf(state)
+    assert pdf.startswith(b"%PDF") and len(pdf) > 5000

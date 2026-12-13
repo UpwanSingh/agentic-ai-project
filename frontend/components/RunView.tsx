@@ -258,7 +258,7 @@ function RunPage({ id }: { id: string }) {
             <div className="flex flex-wrap gap-2 print:hidden">
               {detail.report_ready && (
                 <>
-                  <button type="button" onClick={() => window.print()} className={quiet}>Save as PDF</button>
+                  <a href={api.reportPdfUrl(run.id)} download className={quiet}>Download PDF</a>
                   <a href={api.reportUrl(run.id)} className={quiet}>Download Markdown</a>
                 </>
               )}
