@@ -11,6 +11,7 @@ import { ApprovePanel, ReviewPanel } from "./ReviewPanel";
 import { RunAgain } from "./RunAgain";
 import { StatusBadge } from "./StatusBadge";
 import { Thesis } from "./Thesis";
+import { TrendSection } from "./Trend";
 import { ActivityLog, Workflow } from "./Workflow";
 
 const POLL_MS = 1500;
@@ -18,6 +19,7 @@ const POLL_MS = 1500;
 const SECTIONS = [
   { id: "thesis", label: "Thesis" },
   { id: "financials", label: "Financials" },
+  { id: "trend", label: "Trend" },
   { id: "risks", label: "Risks" },
   { id: "news", label: "News" },
   { id: "sources", label: "Sources" },
@@ -216,9 +218,10 @@ function RunPage({ id }: { id: string }) {
   if (!detail) return <main className="mx-auto max-w-[1240px] px-5 py-10 text-graphite sm:px-8">Loading research run</main>;
 
   const { run, company, financial, news, risk, thesis } = detail;
+  const trend = detail.trend ?? null;
   const reviewing = run.status === "awaiting_review";
   const running = run.status === "running" || run.status === "queued";
-  const available = [thesis && "thesis", financial && "financials", risk && "risks", news && "news", financial && "sources"]
+  const available = [thesis && "thesis", financial && "financials", trend && "trend", risk && "risks", news && "news", financial && "sources"]
     .filter(Boolean)
     .join(",");
   const retrieved = financial?.facts[0]?.retrieved_at;
@@ -332,12 +335,19 @@ function RunPage({ id }: { id: string }) {
               ) : (
                 running && <Placeholder id="financials" title="Financials" waitingOn="The financial analyst is reading statements and prices." />
               )}
+              {trend ? (
+                <Section id="trend" title="Price trend, six months" aside={trend.window ? `${trend.window.sessions} daily closes` : undefined}>
+                  <TrendSection trend={trend} draft={reviewing ? draft : undefined} />
+                </Section>
+              ) : (
+                running && <Placeholder id="trend" title="Price trend, six months" waitingOn="The technical-trend agent is reading six months of daily closes." />
+              )}
               {risk ? (
                 <Section id="risks" title="Risks" aside={`${risk.items.length} flagged`}>
                   <Risks risk={risk} />
                 </Section>
               ) : (
-                running && <Placeholder id="risks" title="Risks" waitingOn="The risk reviewer starts once financials and news are in." />
+                running && <Placeholder id="risks" title="Risks" waitingOn="The risk reviewer starts once the financial, news and trend agents are done." />
               )}
               {news ? (
                 <Section id="news" title="News and sentiment" aside={`${news.items.length} stories considered`}>

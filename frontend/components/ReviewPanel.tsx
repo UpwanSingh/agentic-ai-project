@@ -85,6 +85,7 @@ export function ReviewPanel({ detail, draft, onChange }: { detail: RunDetail; dr
             {[
               ["financial", "Financial analyst"],
               ["news", "News and sentiment"],
+              ["trend", "Technical trend"],
             ].map(([value, label]) => (
               <label key={value} className="flex items-center gap-2 text-sm">
                 <input

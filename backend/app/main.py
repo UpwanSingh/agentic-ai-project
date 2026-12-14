@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import threading
 import uuid
@@ -5,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -13,7 +14,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from app import config, llm, store
-from app.graph import TIMEFRAME_DAYS, build_graph
+from app.graph import AGENTS, TIMEFRAME_DAYS, build_graph
 from app.report_pdf import render_pdf
 from app.sources import market
 from app.sources.market import normalise_ticker
@@ -64,14 +65,14 @@ class NewRun(BaseModel):
 
 
 class Flag(BaseModel):
-    id: str = Field(pattern=r"^[FNR]\d{1,3}$")
+    id: str = Field(pattern=r"^[FNRT]\d{1,3}$")  # figure, headline, risk or trend figure
     note: str = Field(default="", max_length=300)
 
 
 class Review(BaseModel):
     decision: Literal["approve", "rerun", "reject"]
     note: str = Field(default="", max_length=1000)
-    agents: list[Literal["financial", "news"]] = []
+    agents: list[Literal["financial", "news", "trend"]] = []
     news_query: str | None = Field(default=None, max_length=120)
     excluded_news: list[str] = Field(default=[], max_length=50)
     flags: list[Flag] = Field(default=[], max_length=50)
@@ -172,6 +173,7 @@ def get_run(run_id: str):
         "plan": values.get("plan", []),
         "financial": values.get("financial"),
         "news": values.get("news"),
+        "trend": values.get("trend"),  # null for runs made before the trend agent existed
         "risk": values.get("risk"),
         "thesis": values.get("thesis"),
         "reviews": values.get("reviews", []),
@@ -223,9 +225,45 @@ def report_pdf(run_id: str):
                     headers={"Content-Disposition": f'attachment; filename="{name}-research.pdf"'})
 
 
+STREAM_POLL_SECONDS = 1.0
+LIVE = ("queued", "running")
+
+
+@app.websocket("/api/runs/{run_id}/stream")
+async def stream_run(ws: WebSocket, run_id: str, after: int = 0):
+    """Push a run's activity events as they are logged, then its status once it stops working.
+
+    Messages: {"type": "event", ...same fields as GET /api/runs/{id} events}, then
+    {"type": "status", "status": ...}; or {"type": "error", "message": ...} for an unknown run.
+    Works in the container deployment; Vercel Functions cannot hold a WebSocket open, so the web
+    app polls GET /api/runs/{id}, which returns the same events.
+    """
+    await ws.accept()
+    run = await asyncio.to_thread(store.get_run, run_id)
+    if not run:
+        await ws.send_json({"type": "error", "message": "No research run with that ID."})
+        await ws.close(code=4404)
+        return
+    last = after
+    try:
+        while True:
+            for e in await asyncio.to_thread(store.events, run_id):
+                if e["seq"] > last:
+                    await ws.send_json({"type": "event", **e})
+                    last = e["seq"]
+            run = await asyncio.to_thread(store.get_run, run_id)
+            if run["status"] not in LIVE:
+                await ws.send_json({"type": "status", "status": run["status"], "last_seq": last})
+                await ws.close()
+                return
+            await asyncio.sleep(STREAM_POLL_SECONDS)
+    except WebSocketDisconnect:
+        return
+
+
 @app.get("/api/options")
 def options():
-    return {"timeframes": list(TIMEFRAME_DAYS), "llm": llm.mode()}
+    return {"timeframes": list(TIMEFRAME_DAYS), "llm": llm.mode(), "agents": list(AGENTS)}
 
 
 if config.STATIC_DIR.exists():

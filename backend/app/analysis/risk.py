@@ -1,5 +1,8 @@
 """Rule-based risk register. Thresholds are deliberately simple and stated in each item."""
 
+from app.analysis import trend as trend_rules
+from app.analysis.trend import TREND_THRESHOLD
+
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -8,8 +11,9 @@ def _fid(financial: dict, key: str) -> list[str]:
     return [fact["id"]] if fact else []
 
 
-def build_register(financial: dict, news: dict) -> list[dict]:
+def build_register(financial: dict, news: dict, trend: dict | None = None) -> list[dict]:
     m = financial.get("metrics", {})
+    trend = trend or {}
     items: list[dict] = []
 
     def add(category, severity, title, detail, evidence):
@@ -78,6 +82,16 @@ def build_register(financial: dict, news: dict) -> list[dict]:
         add("Data", "medium", "Reported history has a structural break",
             f"Revenue changes by more than 2.5x between {brk}, which usually reflects a demerger, merger or restatement. "
             "Multi-year comparisons across that point may not be like for like.", _fid(financial, "revenue"))
+
+    if trend.get("label") == "downtrend" and trend.get("strength") in ("moderate", "strong"):
+        tm = trend.get("metrics", {})
+        add("Market", "medium", "Shares are in a six-month downtrend",
+            f"Prices moved {tm['window_return']:+.1%} over the window and the fitted trend is {tm['trend_annualised']:+.0%} a year "
+            f"(flag when the trend is below -{TREND_THRESHOLD:.0%} a year, the price is under its 50-day average and that average is falling).",
+            [i for k in ("window_return", "trend_annualised", "price_vs_sma_50", "sma_50_slope") for i in trend_rules.fid(trend, k)])
+    if trend.get("status") == "partial" and (trend.get("gaps") or trend.get("anomalies") or trend.get("rejected")):
+        add("Data", "low", "Six-month price history is incomplete",
+            " ".join(trend.get("notes", [])[:2]), [])
 
     items.sort(key=lambda r: SEVERITY_ORDER[r["severity"]])
     for i, item in enumerate(items, 1):

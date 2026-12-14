@@ -3,13 +3,15 @@
 Conflicts are reported side by side rather than averaged into one view.
 """
 
+from app.analysis import trend as trend_rules
+
 
 def _fid(financial: dict, key: str) -> list[str]:
     fact = next((f for f in financial.get("facts", []) if f["key"] == key), None)
     return [fact["id"]] if fact else []
 
 
-def build_signals(financial: dict, news: dict, risks: list[dict]) -> list[dict]:
+def build_signals(financial: dict, news: dict, risks: list[dict], trend: dict | None = None) -> list[dict]:
     m = financial.get("metrics", {})
     price = financial.get("price", {})
     tone = news.get("tone", {})
@@ -78,13 +80,40 @@ def build_signals(financial: dict, news: dict, risks: list[dict]) -> list[dict]:
         else:
             add("neutral", "news", f"Coverage is mixed ({tone['positive']} positive, {tone['negative']} negative of {tone['total']}).", [])
 
+    out += trend_signals(trend or {})
+
     for r in risks:
         if r["severity"] == "high":
             add("bear", "risk", f"{r['title']}. {r['detail']}", [r["id"], *r["evidence"]])
     return out
 
 
-def find_conflicts(financial: dict, news: dict, risks: list[dict]) -> list[dict]:
+def trend_signals(trend: dict) -> list[dict]:
+    """Signals from the technical-trend agent. A weak or incomplete reading is reported as mixed, not as a direction."""
+    if trend.get("status") not in ("ok", "partial") or not trend.get("label"):
+        return []
+    tm, label, strength = trend.get("metrics", {}), trend["label"], trend.get("strength")
+    ev = [i for k in ("window_return", "trend_annualised", "price_vs_sma_50", "sma_50_slope") for i in trend_rules.fid(trend, k)]
+    out = []
+    if label != "sideways" and strength in ("moderate", "strong"):
+        stance = "bull" if label == "uptrend" else "bear"
+        where = "above a rising" if label == "uptrend" else "below a falling"
+        text = f"The shares are in a {strength} six-month {label}: {tm['window_return']:+.1%} over the window"
+        text += f", trading {where} 50-day average." if "sma_50_slope" in tm else "."
+        out.append({"stance": stance, "agent": "trend", "text": text, "evidence": ev})
+    else:
+        what = "has no clear direction" if label == "sideways" else f"leans to a {label}, but prices follow the line only loosely"
+        out.append({"stance": "neutral", "agent": "trend", "text": f"Six-month price action {what} ({tm['window_return']:+.1%} over the window).",
+                    "evidence": ev[:2]})
+    r = tm.get("rsi_14")
+    if r is not None and (r >= 70 or r <= 30):
+        side = "stretched after a run-up" if r >= 70 else "depressed after a sell-off"
+        out.append({"stance": "neutral", "agent": "trend", "text": f"An RSI of {r:.0f} suggests the price is {side}; such readings often fade.",
+                    "evidence": trend_rules.fid(trend, "rsi_14")})
+    return out
+
+
+def find_conflicts(financial: dict, news: dict, risks: list[dict], trend: dict | None = None) -> list[dict]:
     m = financial.get("metrics", {})
     price = financial.get("price", {})
     tone = news.get("tone", {})
@@ -125,6 +154,22 @@ def find_conflicts(financial: dict, news: dict, risks: list[dict]) -> list[dict]
             "news", f"{tone['positive']} of {tone['total']} headlines are positive.", pos_news,
             "risk", f"{len(high_risks)} high-severity {'risk' if len(high_risks) == 1 else 'risks'}: {', '.join(r['title'].lower() for r in high_risks)}.",
             [r["id"] for r in high_risks])
+
+    trend = trend or {}
+    if trend.get("label") in ("uptrend", "downtrend") and trend.get("strength") in ("moderate", "strong"):
+        tm = trend["metrics"]
+        t_ev = trend_rules.fid(trend, "window_return") + trend_rules.fid(trend, "trend_annualised")
+        t_claim = f"Prices moved {tm['window_return']:+.1%} over six months in a {trend['strength']} {trend['label']}."
+        down = trend["label"] == "downtrend"
+        if down and rg is not None and rg > 0.08:
+            add("The business is growing, but the share price is trending down",
+                "financial", f"Revenue grew {rg:.1%} last year.", _fid(financial, "revenue_growth"), "trend", t_claim, t_ev)
+        if down and tone.get("total", 0) >= 5 and tone.get("net", 0) >= 0.2:
+            add("Upbeat coverage, falling prices",
+                "news", f"{tone['positive']} of {tone['total']} headlines are positive.", pos_news, "trend", t_claim, t_ev)
+        if not down and tone.get("total", 0) >= 5 and tone.get("net", 0) <= -0.2:
+            add("Prices rising despite negative coverage",
+                "news", f"{tone['negative']} of {tone['total']} headlines are negative.", neg_news, "trend", t_claim, t_ev)
     return out
 
 

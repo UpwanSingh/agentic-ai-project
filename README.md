@@ -6,27 +6,30 @@ or places trades.
 
 **Live:** https://researchdesk-eight.vercel.app
 
-This is Phase 0 of the [project proposal](#roadmap): one company per run, four agents, one review checkpoint,
+This is Phase 0 of the [project proposal](#roadmap): one company per run, five agents, one review checkpoint,
 and a report you can export.
 
 ## How a run works
 
 ```
 plan ──┬── financial analyst ──┐
-       └── news and sentiment ─┴── risk reviewer ── your review ──┬── approve ── thesis and report
-                                                                  ├── re-run ── (financial and/or news again)
+       ├── news and sentiment ─┼── risk reviewer ── your review ──┬── approve ── thesis and report
+       └── technical trend ────┘                                  ├── re-run ── (any of the three analysts again)
                                                                   └── reject ── stop
 ```
 
 - **Orchestrator** (LangGraph) plans the run, runs independent agents in parallel, pauses for review and resumes.
 - **Financial analyst** reads four years of statements and prices and computes 25 ratios and multiples in Python.
 - **News and sentiment** pulls recent coverage, drops market round-ups and off-topic stories, and scores tone.
+- **Technical trend** reads six months of daily closes and computes moving averages, RSI, a fitted trend and
+  drawdown, then labels the trend by stated rules. Gaps and malformed prices are reported, never filled in.
+  See [docs/technical-trend-agent.md](docs/technical-trend-agent.md).
 - **Risk reviewer** applies stated thresholds (leverage, liquidity, cash flow, valuation, volatility, sentiment)
   and challenges the optimistic reading.
 - **Thesis and report** builds bull, bear and mixed points from the evidence and lists where agents disagree
   instead of averaging them away.
 
-Every figure has an ID (`F3`, `N2`, `R1`), a source URL, a period and a retrieval time. The language model only
+Every figure has an ID (`F3`, `N2`, `R1`, `T2`), a source URL, a period and a retrieval time. The language model only
 writes summaries and questions; it never computes numbers. External text is passed to it as untrusted data.
 Every agent step and human decision goes into an audit log shown in the UI.
 
@@ -122,6 +125,8 @@ Its disk is not persistent, so set `DATABASE_URL` to a free Postgres (Neon or Su
 | `POST` | `/api/runs/{id}/review` | `{decision: approve, rerun or reject, note, agents, news_query, excluded_news, flags}` |
 | `POST` | `/api/runs/{id}/approve` | Approve the final report |
 | `GET` | `/api/runs/{id}/report.md` | Download the report as Markdown |
+| `GET` | `/api/runs/{id}/report.pdf` | Download the report as a PDF |
+| `WS` | `/api/runs/{id}/stream?after=` | Push the run's activity events, then its status (container deployment) |
 
 ## Known limits
 

@@ -31,9 +31,13 @@ LLM_BACKUP_MODEL = os.getenv("LLM_BACKUP_MODEL", "openai")
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "" if KEYLESS else "low").strip()
 # Minimum gap between calls, and which agents may call the model, on rate-limited keyless tiers.
 LLM_MIN_INTERVAL = float(os.getenv("LLM_MIN_INTERVAL", "46" if KEYLESS else "0"))
-LLM_PURPOSES = set(filter(None, os.getenv("LLM_PURPOSES", "news,thesis" if KEYLESS else "financial,news,risk,thesis").split(",")))
+LLM_PURPOSES = set(filter(None, os.getenv("LLM_PURPOSES", "news,thesis" if KEYLESS else "financial,news,trend,risk,thesis").split(",")))
 
 CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o]
+
+# Technical-trend agent: calendar days of daily closes it reads, and the fewest valid closes it will analyse.
+TREND_WINDOW_DAYS = int(os.getenv("TREND_WINDOW_DAYS", "182"))
+TREND_MIN_POINTS = max(2, int(os.getenv("TREND_MIN_POINTS", "20")))
 
 # How long fetched market data is reused before going back to the source.
 DATA_CACHE_SECONDS = int(os.getenv("DATA_CACHE_SECONDS", str(6 * 3600)))
