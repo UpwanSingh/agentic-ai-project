@@ -45,8 +45,9 @@ export default function Home() {
       <section className="pt-16 pb-14 sm:pt-24">
         <Composer />
         <p className="mt-10 max-w-[62ch] text-sm text-graphite">
-          A financial analyst and a news analyst work in parallel, a risk reviewer challenges what they find, and you
-          check the evidence before the thesis is written. Every figure links back to its source.
+          A financial analyst, a news analyst and a technical-trend analyst work in parallel, a risk reviewer
+          challenges what they find, and you check the evidence before the thesis is written. Every figure links back
+          to its source.
           {llm && (
             <>
               {" "}Reasoning runs on <span className="text-ink">{llm === "rule-based" ? "built-in rules" : llm}</span>.
