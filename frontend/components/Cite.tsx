@@ -107,7 +107,7 @@ export function Cite({ id }: { id: string }) {
         <span
           id={popId}
           role="tooltip"
-          className={`absolute top-full z-30 mt-1.5 block w-[18.5rem] rounded-[10px] border border-rule bg-sheet p-3.5 text-left font-sans text-sm leading-snug font-normal text-ink shadow-[0_10px_30px_-14px_rgb(27_37_48/0.35)] ${
+          className={`absolute top-full z-30 mt-1.5 block w-[18.5rem] rounded-[10px] whitespace-normal break-words border border-rule bg-sheet p-3.5 text-left font-sans text-sm leading-snug font-normal text-ink shadow-[0_10px_30px_-14px_rgb(27_37_48/0.35)] ${
             alignRight ? "right-0" : "left-0"
           }`}
         >
