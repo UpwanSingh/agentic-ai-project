@@ -27,6 +27,34 @@ def fmt_value(value, unit: str, currency: str | None = None) -> str:
     return f"{value}"
 
 
+TREND_STATUS = {"ok": "complete data", "partial": "partial data", "unavailable": "unavailable"}
+
+
+def trend_reading(trend: dict) -> str:
+    if not trend.get("label"):
+        return "no reading"
+    return trend["label"] if trend["label"] == "sideways" else f"{trend['strength']} {trend['label']}"
+
+
+def trend_markdown(trend: dict | None) -> list[str]:
+    """The price-trend section, or nothing for runs made before the trend agent existed."""
+    if not trend:
+        return []
+    cur = trend.get("currency")
+    lines = ["## Price trend, six months", "", f"Reading: {trend_reading(trend)} ({TREND_STATUS.get(trend['status'], trend['status'])})", "",
+             trend.get("summary", ""), ""]
+    lines += [f"- Note: {n}" for n in trend.get("notes", [])]
+    lines += [f"- Gap: no closes between {g['after']} and {g['before']} ({g['missing_weekdays']} weekdays)" for g in trend.get("gaps", [])]
+    if trend.get("notes") or trend.get("gaps"):
+        lines.append("")
+    if trend.get("facts"):
+        lines += ["| ID | Figure | Value | Period | Basis |", "|---|---|---|---|---|"]
+        lines += [f"| {f['id']} | {f['label']} | {fmt_value(f['value'], f['unit'], cur)} | {f['period'] or ''} | {f['basis']} |"
+                  for f in trend["facts"]]
+        lines.append("")
+    return lines
+
+
 def _symbol(currency: str | None) -> str:
     return {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}.get(currency or "", "")
 
@@ -73,6 +101,8 @@ def render_markdown(state: dict) -> str:
         lines.append(f"| {f['id']} | {f['label']} | {fmt_value(f['value'], f['unit'], cur)} | {f['period'] or ''} | {f['basis']} |")
     lines.append("")
 
+    lines += trend_markdown(state.get("trend"))
+
     lines += ["## Risk register", "", risk.get("summary", ""), ""]
     for r in risk.get("items", []):
         ev = f" [{', '.join(r['evidence'])}]" if r["evidence"] else ""
@@ -103,7 +133,9 @@ def render_markdown(state: dict) -> str:
         "",
         f"Financial statements and prices: Yahoo Finance, retrieved {fin.get('facts', [{}])[0].get('retrieved_at', 'n/a') if fin.get('facts') else 'n/a'}. "
         "Ratios are computed by the tool from reported line items; definitions are listed with each figure. "
-        "News: Google News and Yahoo Finance; tone is classified from headlines only.",
+        "News: Google News and Yahoo Finance; tone is classified from headlines only."
+        + (" Price trend: Yahoo Finance daily closes; indicators use only the closes returned, with gaps reported, not filled."
+           if state.get("trend") else ""),
         "",
         DISCLAIMER,
         "",

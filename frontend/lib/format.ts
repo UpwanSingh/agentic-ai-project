@@ -50,6 +50,7 @@ export const AGENT_LABEL: Record<AgentName, string> = {
   orchestrator: "Orchestrator",
   financial: "Financial analyst",
   news: "News and sentiment",
+  trend: "Technical trend",
   risk: "Risk reviewer",
   human: "You",
   thesis: "Thesis and report",

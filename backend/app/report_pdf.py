@@ -6,7 +6,7 @@ from pathlib import Path
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 
-from app.report import DISCLAIMER, fmt_value
+from app.report import DISCLAIMER, TREND_STATUS, fmt_value, trend_reading
 
 FONTS = Path(__file__).parent / "fonts"  # DejaVu Sans: covers ₹ and typographic quotes
 INK, MUTED, ACCENT, RULE = (27, 31, 36), (95, 102, 112), (47, 60, 140), (201, 206, 219)
@@ -114,6 +114,28 @@ def render_pdf(state: dict) -> bytes:
                            f.get("formula") or f["basis"]))
         pdf.ln(2)
 
+    trend = state.get("trend")
+    if trend:
+        tcur = trend.get("currency")
+        pdf.heading("Price trend, six months")
+        pdf.para(f"Reading: {trend_reading(trend)} ({TREND_STATUS.get(trend['status'], trend['status'])})", size=10, bold=True)
+        pdf.para(trend.get("summary", ""))
+        for n in trend.get("notes", []):
+            pdf.bullet(n)
+        for g in trend.get("gaps", []):
+            pdf.bullet(f"No closes between {g['after']} and {g['before']} ({g['missing_weekdays']} weekdays)")
+        if trend.get("facts"):
+            pdf.set_font("Sans", "", 8.5)
+            pdf.set_text_color(*INK)
+            pdf.set_draw_color(*RULE)
+            with pdf.table(col_widths=(10, 52, 26, 22, 64), line_height=4.6, padding=1.2, text_align="LEFT",
+                           headings_style=FontFace(emphasis="BOLD", fill_color=(232, 235, 245))) as table:
+                table.row(("ID", "Figure", "Value", "Period", "How it is calculated"))
+                for f in trend["facts"]:
+                    table.row((f["id"], f["label"], fmt_value(f["value"], f["unit"], tcur), f["period"] or "",
+                               f.get("formula") or f["basis"]))
+            pdf.ln(2)
+
     pdf.heading("Risks")
     pdf.para(risk.get("summary", ""))
     for r in risk.get("items", []):
@@ -145,6 +167,8 @@ def render_pdf(state: dict) -> bytes:
     retrieved = facts[0].get("retrieved_at", "n/a") if facts else "n/a"
     pdf.para(f"Financial statements and prices: Yahoo Finance, retrieved {retrieved}. Ratios are computed by the tool "
              "from reported line items; each figure's formula is listed above. News: Google News and Yahoo Finance; "
-             "tone is classified from headlines only.", size=8.5, color=MUTED)
+             "tone is classified from headlines only."
+             + (" Price trend: Yahoo Finance daily closes; indicators use only the closes returned, and gaps are "
+                "reported rather than filled." if trend else ""), size=8.5, color=MUTED)
     pdf.para(DISCLAIMER, size=8.5, color=MUTED)
     return bytes(pdf.output())

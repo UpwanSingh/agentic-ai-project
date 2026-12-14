@@ -2,7 +2,7 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
 export type RunStatus = "queued" | "running" | "awaiting_review" | "completed" | "approved" | "rejected" | "failed";
 export type Timeframe = "1 month" | "3 months" | "6 months" | "1 year";
-export type AgentName = "orchestrator" | "financial" | "news" | "risk" | "human" | "thesis";
+export type AgentName = "orchestrator" | "financial" | "news" | "trend" | "risk" | "human" | "thesis";
 
 export interface RunRow {
   id: string;
@@ -71,6 +71,25 @@ export interface RiskItem {
   evidence: string[];
 }
 
+/** Output of the technical-trend agent. Indicators it could not compute are listed in `missing`, never estimated. */
+export interface Trend {
+  status: "ok" | "partial" | "unavailable";
+  reason: string | null;
+  label: "uptrend" | "downtrend" | "sideways" | null;
+  strength: "strong" | "moderate" | "weak" | null;
+  window: { start: string; end: string; days: number; sessions: number; expected_sessions: number; coverage: number } | null;
+  gaps: { after: string; before: string; missing_weekdays: number }[];
+  rejected: Record<string, number>;
+  anomalies: { date: string; move: number }[];
+  missing: { key: string; label: string; reason: string }[];
+  notes: string[];
+  facts: Fact[];
+  series: { date: string; close: number; sma_20: number | null; sma_50: number | null }[];
+  summary: string;
+  summary_by?: "model" | "rules";
+  currency?: string | null;
+}
+
 export interface Signal {
   stance: "bull" | "bear" | "neutral";
   agent: AgentName;
@@ -136,6 +155,8 @@ export interface RunDetail {
     days: number;
     excluded?: string[];
   } | null;
+  /** Absent or null for runs made before the trend agent was added. */
+  trend?: Trend | null;
   risk: { items: RiskItem[]; summary: string; challenges: { text: string; evidence: string[] }[] } | null;
   thesis: {
     signals: Signal[];

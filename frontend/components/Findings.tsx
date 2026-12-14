@@ -186,7 +186,7 @@ function TrendTable({ financial }: { financial: NonNullable<RunDetail["financial
 
 // ---------------------------------------------------------------- figures
 
-function FactRow({ fact, currency, draft }: { fact: Fact; currency: string | null; draft?: ReviewDraft }) {
+export function FactRow({ fact, currency, draft }: { fact: Fact; currency: string | null; draft?: ReviewDraft }) {
   const flagged = draft ? fact.id in draft.flags : false;
   return (
     <>
@@ -382,7 +382,7 @@ export function Sources({ detail }: { detail: RunDetail }) {
     history: "Daily prices, dividend and split adjusted",
   };
   const groups = new Map<string, { url: string; ids: string[]; retrieved: string }>();
-  for (const f of detail.financial?.facts ?? []) {
+  for (const f of [...(detail.financial?.facts ?? []), ...(detail.trend?.facts ?? [])]) {
     const page = f.url.split("/").filter(Boolean).at(-1) ?? "";
     const label = `Yahoo Finance, ${PAGE[page] ?? "quote and market capitalisation"}`;
     const g = groups.get(label) ?? { url: f.url, ids: [], retrieved: f.retrieved_at };

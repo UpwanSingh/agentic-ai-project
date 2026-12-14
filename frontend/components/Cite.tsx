@@ -4,10 +4,10 @@ import { createContext, Fragment, useContext, useEffect, useRef, useState } from
 import type { RunDetail } from "@/lib/api";
 import { formatDate, formatDateTime, formatValue } from "@/lib/format";
 
-const TARGET: Record<string, string> = { F: "fact", N: "news", R: "risk" };
+const TARGET: Record<string, string> = { F: "fact", N: "news", R: "risk", T: "fact" };
 
 export interface Evidence {
-  kind: "Figure" | "Headline" | "Risk";
+  kind: "Figure" | "Trend figure" | "Headline" | "Risk";
   title: string;
   value?: string;
   lines: string[];
@@ -22,11 +22,12 @@ export function buildEvidence(detail: RunDetail): Map<string, Evidence> {
   const map = new Map<string, Evidence>();
   const flags = new Map(detail.reviews.flatMap((r) => r.flags ?? []).map((f) => [f.id, f.note]));
   const cur = detail.financial?.currency;
-  for (const f of detail.financial?.facts ?? []) {
+  const trendFacts = (detail.trend?.facts ?? []).map((f) => ({ f, kind: "Trend figure" as const, cur: detail.trend?.currency ?? cur }));
+  for (const { f, kind, cur: c } of [...(detail.financial?.facts ?? []).map((f) => ({ f, kind: "Figure" as const, cur })), ...trendFacts]) {
     map.set(f.id, {
-      kind: "Figure",
+      kind,
       title: f.label,
-      value: formatValue(f.value, f.unit, cur),
+      value: formatValue(f.value, f.unit, c),
       lines: [
         [f.period, f.basis === "reported" ? "as reported" : "computed by ResearchDesk"].filter(Boolean).join(", "),
         ...(f.formula ? [`Formula: ${f.formula}`] : []),
@@ -141,7 +142,7 @@ export function Cites({ ids }: { ids: string[] }) {
   );
 }
 
-const CITATION = /[[(]((?:[FNR]\d+(?:,\s*)?)+)[\])]/g;
+const CITATION = /[[(]((?:[FNRT]\d+(?:,\s*)?)+)[\])]/g;
 
 /** IDs already cited inline in text, so evidence lists can skip them. */
 export function citedIn(text: string): Set<string> {
@@ -162,11 +163,11 @@ export function CitedTextWithEvidence({ text, evidence }: { text: string; eviden
 
 /** Renders model or rule text, turning [F3], [F3, N2] or (F3) references into citation buttons. */
 export function CitedText({ text }: { text: string }) {
-  const parts = text.split(/([[(](?:[FNR]\d+(?:,\s*)?)+[\])])/g);
+  const parts = text.split(/([[(](?:[FNRT]\d+(?:,\s*)?)+[\])])/g);
   return (
     <>
       {parts.map((part, i) => {
-        const match = part.match(/^[[(]((?:[FNR]\d+(?:,\s*)?)+)[\])]$/);
+        const match = part.match(/^[[(]((?:[FNRT]\d+(?:,\s*)?)+)[\])]$/);
         if (!match) return <Fragment key={i}>{part}</Fragment>;
         return <Cites key={i} ids={match[1].split(/,\s*/)} />;
       })}

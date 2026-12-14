@@ -23,18 +23,26 @@ if SERVERLESS:
 
 _cache: dict[tuple[str, str], tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
+_loading: dict[tuple[str, str], threading.Lock] = {}
 
 
 def _cached(kind: str, ticker: str, loader):
+    """Reuse fetched data. Agents running in parallel that ask for the same data wait for one fetch."""
     key = (kind, ticker)
     with _cache_lock:
         hit = _cache.get(key)
         if hit and time.time() - hit[0] < DATA_CACHE_SECONDS:
             return hit[1]
-    value = loader()
-    with _cache_lock:
-        _cache[key] = (time.time(), value)
-    return value
+        key_lock = _loading.setdefault(key, threading.Lock())
+    with key_lock:
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit and time.time() - hit[0] < DATA_CACHE_SECONDS:
+                return hit[1]
+        value = loader()  # an exception leaves nothing cached, so the next caller tries again
+        with _cache_lock:
+            _cache[key] = (time.time(), value)
+        return value
 
 
 def now_iso() -> str:
