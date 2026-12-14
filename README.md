@@ -128,6 +128,15 @@ Its disk is not persistent, so set `DATABASE_URL` to a free Postgres (Neon or Su
 | `GET` | `/api/runs/{id}/report.pdf` | Download the report as a PDF |
 | `WS` | `/api/runs/{id}/stream?after=` | Push the run's activity events, then its status (container deployment) |
 
+## Secrets and configuration
+
+Keys and connection strings live only in environment variables: Vercel project settings in production, an
+untracked `.env` file locally. `.env*`, `.vercel` and the local data folder are git-ignored, and
+`backend/.env.example` lists the variable names with empty values. Every push and pull request runs
+[gitleaks](https://github.com/gitleaks/gitleaks) over the full history in CI, and GitHub push protection blocks
+recognised tokens before they reach the repository. If a key is ever committed, rotate it at the provider first;
+deleting the commit does not make it secret again.
+
 ## Known limits
 
 - `yfinance` is an unofficial Yahoo client. It can be rate-limited, especially from shared cloud IPs; responses are
