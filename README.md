@@ -33,6 +33,10 @@ Every figure has an ID (`F3`, `N2`, `R1`, `T2`), a source URL, a period and a re
 writes summaries and questions; it never computes numbers. External text is passed to it as untrusted data.
 Every agent step and human decision goes into an audit log shown in the UI.
 
+The group project report, updated for the technical-trend agent, is in
+[docs/report/ResearchDesk-AI-Project-Report.pdf](docs/report/ResearchDesk-AI-Project-Report.pdf)
+(editable copy: [.docx](docs/report/ResearchDesk-AI-Project-Report.docx)).
+
 ## Free services used
 
 | Need | Service | Key needed |
